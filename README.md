@@ -1,39 +1,69 @@
 # Vayu-Vaani
 
-A grounded conversational weather assistant for English, Hindi, and Marathi queries. Vayu-Vaani uses Google Gemini function calling to fetch live, historical, and air-quality data from Open-Meteo—never inventing weather numbers.
+**Vayu-Vaani** is a grounded conversational weather assistant for **English**, **Hindi (हिन्दी)**, and **Marathi (मराठी)** queries. The LLM (Google Gemini) decides which weather tools to call via function calling, the backend fetches real data from Open-Meteo, and the assistant explains the result in the user's language without ever inventing weather numbers.
 
-## Project Status
+> **Demo**: _[Demo GIF placeholder — record a walkthrough of English/Hindi/Marathi queries, saved locations, and voice I/O]_
 
-- [x] **Phase 0**: Repository scaffold, configuration, health endpoint, Docker setup
-- [ ] **Phase 1**: Open-Meteo services, geocoding, forecast tool, Gemini orchestrator, `/api/chat`
-- [ ] **Phase 2**: Historical weather, air quality, derived alerts, SQLite persistence, React UI
-- [ ] **Phase 3**: Multilingual polish and browser voice input/output
-- [ ] **Phase 4**: Telegram alert scheduler, evaluation harness, CI, final documentation
+## Architecture
 
-## Quick Start (Local Development)
+```mermaid
+flowchart LR
+    User["User (Web UI / Voice)"] -->|"POST /api/chat"| API["FastAPI Backend"]
+    API -->|"Load/Save History"| DB[("SQLite / PostgreSQL")]
+    API -->|"Run Turn"| Orch["WeatherOrchestrator (Gemini SDK)"]
+    Orch <-->|"Function Calling (max 5 loops)"| Gemini["Google Gemini API"]
+    Orch -->|"Validated Args"| Tools["Tool Dispatcher + TTL Cache"]
+    Tools --> Geo["Open-Meteo Geocoding"]
+    Tools --> Fcst["Open-Meteo Forecast"]
+    Tools --> Hist["Open-Meteo Archive"]
+    Tools --> AQI["Open-Meteo Air Quality"]
+    Tools --> Alerts["Derived Alerts (alert_thresholds.json)"]
+    Sched["APScheduler (Optional)"] -->|"Check Saved Locations"| Alerts
+    Sched -->|"Send Advisories"| TG["Telegram Bot API"]
+```
 
-### Windows PowerShell
+## Key Features
 
+- **Grounded Answers Only**: All temperatures, rain probabilities, wind speeds, UV index, and AQI values come directly from Open-Meteo tool responses, ending with `Source: Open-Meteo, fetched <timestamp> IST`.
+- **5 Gemini Function-Calling Tools**:
+  - `geocode_location`: Resolves place names to coordinates, timezone, and ambiguity status.
+  - `get_forecast`: Current, hourly, or daily forecasts (1–16 days).
+  - `get_historical_weather`: Aggregated mean/max/min temperature and total rainfall from the Open-Meteo Archive.
+  - `get_air_quality`: Current US AQI, European AQI, PM2.5, and PM10.
+  - `get_derived_alerts`: Rule-based advisories using [backend/app/alert_thresholds.json](backend/app/alert_thresholds.json), always labeled `"Advisory (derived from forecast, not an official IMD warning)"`.
+- **Persistence & Saved Locations**: SQLAlchemy models (`ChatMessage`, `SavedLocation`) backed by SQLite by default and switchable to PostgreSQL via `DATABASE_URL`.
+- **React + Vite UI with Voice I/O**: Responsive single-page chat interface with saved locations sidebar, tool-used chips, and browser Web Speech API microphone input + read-aloud (`en-IN`, `hi-IN`, `mr-IN`).
+- **Scheduled Telegram Alerts**: Optional `APScheduler` background job checking saved locations and sending derived advisories via Telegram.
+
+## Quick Start
+
+### 1. Configure Environment
+
+**Windows PowerShell**:
 ```powershell
-# 1. Create environment file
 Copy-Item .env.example .env
+# Edit .env and set GEMINI_API_KEY=...
+```
 
-# 2. Create and activate virtual environment
+**Linux / macOS**:
+```bash
+cp .env.example .env
+# Edit .env and set GEMINI_API_KEY=...
+```
+
+### 2. Run the Backend
+
+**Windows PowerShell**:
+```powershell
 cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-
-# 3. Install dependencies
 pip install -r requirements.txt
-
-# 4. Run the API server
 uvicorn app.main:app --reload --port 8000
 ```
 
-### Linux / macOS
-
+**Linux / macOS**:
 ```bash
-cp .env.example .env
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
@@ -41,24 +71,56 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-### Verify Health Endpoint
+API docs: `http://localhost:8000/docs` | Health check: `http://localhost:8000/api/health`
 
-- API docs: `http://localhost:8000/docs`
-- Health check: `http://localhost:8000/api/health`
+### 3. Run the Frontend
 
-## Running Tests & Linting
-
-From `backend/` with the virtual environment activated:
-
+In a second terminal:
 ```powershell
-pytest
-ruff check .
-ruff format --check .
+cd frontend
+npm install
+npm run dev
 ```
 
-## Docker
+Open `http://localhost:5173`.
+
+### 4. Docker (Backend)
 
 ```powershell
 Copy-Item .env.example .env
 docker compose up --build
 ```
+
+## Testing, Linting, and Evaluation
+
+### Backend Tests & Ruff
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+pytest -v
+ruff check .
+ruff format --check .
+```
+
+### Frontend Production Build
+```powershell
+cd frontend
+npm run build
+```
+
+### 25-Question Multilingual Evaluation
+Requires `GEMINI_API_KEY` in `.env` and internet access:
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+cd ..
+python eval/run_eval.py
+```
+Outputs a summary table to the console and writes `eval/results.md`.
+
+## Limitations
+
+- **Derived Advisories Only**: Alert rules in `alert_thresholds.json` are forecast-based heuristics, not official IMD (India Meteorological Department) warnings.
+- **Browser Voice Support**: Speech-to-text (`SpeechRecognition`) and text-to-speech (`speechSynthesis`) depend on browser support (best in Chromium-based browsers on desktop/Android).
+- **Open-Meteo Resolution & Rate Limits**: Forecasts rely on Open-Meteo model grids and public API availability; an in-memory 10-minute TTL cache reduces repeat calls.
+- **Single-User Telegram Target**: The Phase 4 scheduler sends alerts to a single configured `TELEGRAM_CHAT_ID`.

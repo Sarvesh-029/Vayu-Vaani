@@ -9,12 +9,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app.api.chat import get_openmeteo_client
 from app.api.chat import router as chat_router
 from app.api.health import router as health_router
 from app.api.locations import router as locations_router
 from app.config import Settings, get_settings
 from app.db import init_db
 from app.models import db_models as _db_models  # noqa: F401
+from app.services.telegram_alerts import start_alert_scheduler
 
 
 class ErrorResponse(BaseModel):
@@ -50,7 +52,15 @@ async def lifespan(app: FastAPI):
         settings.app_env,
         settings.gemini_model,
     )
+    om_client = get_openmeteo_client(settings)
+    scheduler = start_alert_scheduler(
+        settings=settings,
+        session_factory=app.state.session_factory,
+        om_client=om_client,
+    )
     yield
+    if scheduler is not None:
+        scheduler.shutdown(wait=False)
     logger.info("Shutting down %s", settings.app_name)
 
 

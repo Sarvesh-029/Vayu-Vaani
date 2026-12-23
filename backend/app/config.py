@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     max_retries: int = 2
 
     telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    alert_check_interval_minutes: int = 360
 
     @property
     def cors_origins_list(self) -> list[str]:
