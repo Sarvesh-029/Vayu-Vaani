@@ -245,6 +245,28 @@ input {
   margin-left: auto;
 }
 
+.lang-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.lang-picker__label {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.lang-picker__select {
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
 .messages-container {
   flex: 1;
   overflow-y: auto;
@@ -340,6 +362,31 @@ input {
   gap: 0.35rem;
 }
 
+.message__meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.btn-speak {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  margin-left: auto;
+}
+
+.btn-speak:hover {
+  background: var(--chip-bg);
+  color: var(--chip-text);
+}
+
 .tool-chips {
   display: flex;
   flex-wrap: wrap;
@@ -383,6 +430,32 @@ input {
   padding: 0.65rem 0.85rem;
   border: 1px solid var(--border);
   border-radius: 0.5rem;
+}
+
+.btn-mic {
+  background: var(--surface-muted);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.8rem;
+  cursor: pointer;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.btn-mic:hover:not(:disabled) {
+  background: var(--chip-bg);
+}
+
+.btn-mic:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-mic--active {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-color: #fca5a5;
 }
 
 .mobile-only {

@@ -8,6 +8,13 @@ import {
 } from "./api.js";
 
 const SESSION_STORAGE_KEY = "vayu_vaani_session_id";
+const LANG_STORAGE_KEY = "vayu_vaani_voice_lang";
+
+const VOICE_LANGUAGES = [
+  { code: "en-IN", label: "English (India)" },
+  { code: "hi-IN", label: "हिन्दी (Hindi)" },
+  { code: "mr-IN", label: "मराठी (Marathi)" },
+];
 
 const SAMPLE_PROMPTS = [
   "Will it rain in Pune tomorrow?",
@@ -33,6 +40,13 @@ function getOrCreateSessionId() {
   return fresh;
 }
 
+function getSpeechRecognitionCtor() {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
 export default function App() {
   const [sessionId, setSessionId] = useState(getOrCreateSessionId);
   const [messages, setMessages] = useState([]);
@@ -46,7 +60,21 @@ export default function App() {
   const [locationError, setLocationError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  const [voiceLang, setVoiceLang] = useState(
+    () => localStorage.getItem(LANG_STORAGE_KEY) || "en-IN"
+  );
+  const [listening, setListening] = useState(false);
+  const [speakingId, setSpeakingId] = useState(null);
+
   const messagesEndRef = useRef(null);
+  const recognitionRef = useRef(null);
+
+  const sttSupported = Boolean(getSpeechRecognitionCtor());
+  const ttsSupported = typeof window !== "undefined" && "speechSynthesis" in window;
+
+  useEffect(() => {
+    localStorage.setItem(LANG_STORAGE_KEY, voiceLang);
+  }, [voiceLang]);
 
   useEffect(() => {
     fetchLocations()
@@ -76,6 +104,15 @@ export default function App() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+      if (ttsSupported) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, [ttsSupported]);
 
   async function submitQuestion(text) {
     const trimmed = text.trim();
@@ -152,6 +189,71 @@ export default function App() {
   function handleSelectLocation(loc) {
     setSidebarOpen(false);
     submitQuestion(`What is the weather forecast and air quality in ${loc.name}?`);
+  }
+
+  function handleToggleMic() {
+    const SpeechRecognitionCtor = getSpeechRecognitionCtor();
+    if (!SpeechRecognitionCtor) {
+      setError("Voice input is not supported in this browser.");
+      return;
+    }
+
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+
+    setError("");
+    const recognition = new SpeechRecognitionCtor();
+    recognition.lang = voiceLang;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || "";
+      if (transcript) {
+        setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+    };
+
+    recognition.onerror = (event) => {
+      if (event.error !== "aborted") {
+        setError(`Microphone error: ${event.error}`);
+      }
+      setListening(false);
+    };
+
+    recognition.onend = () => {
+      setListening(false);
+    };
+
+    recognitionRef.current = recognition;
+    setListening(true);
+    recognition.start();
+  }
+
+  function handleReadAloud(msg) {
+    if (!ttsSupported) {
+      setError("Text-to-speech is not supported in this browser.");
+      return;
+    }
+
+    if (speakingId === msg.id) {
+      window.speechSynthesis.cancel();
+      setSpeakingId(null);
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(msg.content);
+    const hasDevanagari = /[\u0900-\u097F]/.test(msg.content);
+    utterance.lang = hasDevanagari && voiceLang === "en-IN" ? "hi-IN" : voiceLang;
+    utterance.onend = () => setSpeakingId(null);
+    utterance.onerror = () => setSpeakingId(null);
+
+    setSpeakingId(msg.id);
+    window.speechSynthesis.speak(utterance);
   }
 
   return (
@@ -246,7 +348,23 @@ export default function App() {
           >
             ☰ Locations
           </button>
-          <span className="chat-header__status">English · हिन्दी · मराठी</span>
+          <div className="lang-picker">
+            <label htmlFor="voice-lang-select" className="lang-picker__label">
+              Language / Voice:
+            </label>
+            <select
+              id="voice-lang-select"
+              className="lang-picker__select"
+              value={voiceLang}
+              onChange={(e) => setVoiceLang(e.target.value)}
+            >
+              {VOICE_LANGUAGES.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </header>
 
         <section className="messages-container" aria-live="polite">
@@ -282,15 +400,29 @@ export default function App() {
 
                 {msg.role === "assistant" && (
                   <footer className="message__meta">
-                    {msg.toolsUsed?.length > 0 && (
-                      <div className="tool-chips" aria-label="Tools used">
-                        {msg.toolsUsed.map((tool, idx) => (
-                          <span key={`${tool}-${idx}`} className="tool-chip">
-                            {tool}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    <div className="message__meta-row">
+                      {msg.toolsUsed?.length > 0 && (
+                        <div className="tool-chips" aria-label="Tools used">
+                          {msg.toolsUsed.map((tool, idx) => (
+                            <span key={`${tool}-${idx}`} className="tool-chip">
+                              {tool}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {ttsSupported && (
+                        <button
+                          type="button"
+                          className="btn-speak"
+                          onClick={() => handleReadAloud(msg)}
+                          aria-label={
+                            speakingId === msg.id ? "Stop reading aloud" : "Read response aloud"
+                          }
+                        >
+                          {speakingId === msg.id ? "⏹ Stop" : "🔊 Read aloud"}
+                        </button>
+                      )}
+                    </div>
                     {(msg.sources?.length > 0 || msg.timestamp) && (
                       <p className="source-line">
                         {msg.sources?.length > 0 ? msg.sources.join(", ") : "Open-Meteo"}
@@ -333,6 +465,22 @@ export default function App() {
             onChange={(e) => setInput(e.target.value)}
             disabled={loading}
           />
+          <button
+            type="button"
+            className={`btn-mic ${listening ? "btn-mic--active" : ""}`}
+            onClick={handleToggleMic}
+            disabled={loading || !sttSupported}
+            aria-label={listening ? "Stop voice input" : "Start voice input"}
+            title={
+              sttSupported
+                ? listening
+                  ? "Stop listening"
+                  : `Speak (${voiceLang})`
+                : "Speech recognition unavailable in this browser"
+            }
+          >
+            {listening ? "🎙 Listening…" : "🎙"}
+          </button>
           <button
             type="submit"
             className="btn-primary chat-composer__send"
