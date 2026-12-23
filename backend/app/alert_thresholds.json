@@ -1,0 +1,9 @@
+{
+  "heavy_rain_mm_per_day": 64.5,
+  "very_heavy_rain_mm_per_day": 115.6,
+  "heatwave_temp_max_c": 40.0,
+  "severe_heatwave_temp_max_c": 45.0,
+  "strong_wind_kmh": 45.0,
+  "poor_aqi_us": 151,
+  "very_poor_aqi_us": 201
+}

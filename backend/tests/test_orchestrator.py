@@ -1,5 +1,6 @@
 """Tests for tool execution, Gemini orchestrator loop, and POST /api/chat."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -9,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.agent.orchestrator import WeatherOrchestrator
 from app.agent.tools import execute_tool
-from app.api.chat import _session_history, get_orchestrator
+from app.api.chat import get_orchestrator
 from app.config import Settings, get_settings
 from app.main import create_app
 from app.services.forecast import FORECAST_API_URL
@@ -148,10 +149,14 @@ async def test_orchestrator_stops_at_max_iterations() -> None:
     assert "too many steps" in result.reply.lower()
 
 
-def test_chat_endpoint_end_to_end_with_mocked_orchestrator() -> None:
-    """POST /api/chat returns ChatResponse and stores session history."""
-    _session_history.clear()
-    settings = Settings(gemini_api_key="test-key", gemini_model="gemini-3.8-flash")
+def test_chat_endpoint_end_to_end_with_mocked_orchestrator(tmp_path: Path) -> None:
+    """POST /api/chat returns ChatResponse and persists session history in SQLite."""
+    db_url = f"sqlite:///{tmp_path / 'chat_test.db'}"
+    settings = Settings(
+        gemini_api_key="test-key",
+        gemini_model="gemini-3.8-flash",
+        database_url=db_url,
+    )
     app = create_app(settings=settings)
     app.dependency_overrides[get_settings] = lambda: settings
 
@@ -183,4 +188,10 @@ def test_chat_endpoint_end_to_end_with_mocked_orchestrator() -> None:
     assert body["reply"] == "I only answer weather and air-quality questions."
     assert body["tools_used"] == []
     assert "IST" in body["timestamp"]
-    assert len(_session_history["sess-1"]) == 2
+
+    history_resp = client.get("/api/chat/sess-1")
+    assert history_resp.status_code == 200
+    history = history_resp.json()
+    assert len(history) == 2
+    assert history[0]["role"] == "user"
+    assert history[1]["role"] == "assistant"

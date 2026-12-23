@@ -1,0 +1,48 @@
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
+
+async function parseJsonOrThrow(response) {
+  if (response.status === 204) {
+    return null;
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = data.detail || data.error || `Request failed (${response.status})`;
+    throw new Error(message);
+  }
+  return data;
+}
+
+export async function sendChatMessage(sessionId, message) {
+  const response = await fetch(`${API_BASE}/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId, message }),
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function fetchChatHistory(sessionId) {
+  const response = await fetch(`${API_BASE}/chat/${encodeURIComponent(sessionId)}`);
+  return parseJsonOrThrow(response);
+}
+
+export async function fetchLocations() {
+  const response = await fetch(`${API_BASE}/locations`);
+  return parseJsonOrThrow(response);
+}
+
+export async function saveLocation(name) {
+  const response = await fetch(`${API_BASE}/locations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function deleteLocation(id) {
+  const response = await fetch(`${API_BASE}/locations/${id}`, {
+    method: "DELETE",
+  });
+  return parseJsonOrThrow(response);
+}

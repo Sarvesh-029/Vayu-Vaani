@@ -1,13 +1,17 @@
 """Gemini tool declarations, Pydantic argument validation, and async dispatcher."""
 
 import logging
+from datetime import date
 from typing import Any, Literal
 
 from google.genai import types
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from app.services.air_quality import get_air_quality
+from app.services.alerts import get_derived_alerts
 from app.services.forecast import get_forecast
 from app.services.geocoding import geocode_location
+from app.services.historical import get_historical_weather
 from app.services.openmeteo_client import OpenMeteoClient, OpenMeteoError
 
 logger = logging.getLogger("vayu_vaani.tools")
@@ -31,6 +35,37 @@ class GetForecastArgs(BaseModel):
     )
 
 
+class GetHistoricalWeatherArgs(BaseModel):
+    """Arguments for fetching historical aggregated weather stats."""
+
+    lat: float = Field(..., ge=-90.0, le=90.0, description="Latitude in decimal degrees.")
+    lon: float = Field(..., ge=-180.0, le=180.0, description="Longitude in decimal degrees.")
+    start_date: date = Field(..., description="Start date in YYYY-MM-DD format.")
+    end_date: date = Field(..., description="End date in YYYY-MM-DD format.")
+
+    @model_validator(mode="after")
+    def validate_date_range(self) -> GetHistoricalWeatherArgs:
+        """Ensure start_date is not after end_date."""
+        if self.start_date > self.end_date:
+            raise ValueError("start_date must be on or before end_date.")
+        return self
+
+
+class GetAirQualityArgs(BaseModel):
+    """Arguments for fetching current air quality."""
+
+    lat: float = Field(..., ge=-90.0, le=90.0, description="Latitude in decimal degrees.")
+    lon: float = Field(..., ge=-180.0, le=180.0, description="Longitude in decimal degrees.")
+
+
+class GetDerivedAlertsArgs(BaseModel):
+    """Arguments for evaluating rule-based weather and AQI advisories."""
+
+    lat: float = Field(..., ge=-90.0, le=90.0, description="Latitude in decimal degrees.")
+    lon: float = Field(..., ge=-180.0, le=180.0, description="Longitude in decimal degrees.")
+    days: int = Field(default=3, ge=1, le=7, description="Number of days to evaluate (1 to 7).")
+
+
 def build_gemini_tools() -> list[types.Tool]:
     """Build Gemini FunctionDeclaration tool definitions from Pydantic schemas."""
     declarations = [
@@ -50,6 +85,29 @@ def build_gemini_tools() -> list[types.Tool]:
                 "for the given latitude and longitude."
             ),
             parameters_json_schema=GetForecastArgs.model_json_schema(),
+        ),
+        types.FunctionDeclaration(
+            name="get_historical_weather",
+            description=(
+                "Fetch historical aggregated weather statistics (mean/max/min temperature, "
+                "total rainfall, rainy days) for a date range."
+            ),
+            parameters_json_schema=GetHistoricalWeatherArgs.model_json_schema(),
+        ),
+        types.FunctionDeclaration(
+            name="get_air_quality",
+            description=(
+                "Fetch current air quality (US AQI, European AQI, PM2.5, PM10) for coordinates."
+            ),
+            parameters_json_schema=GetAirQualityArgs.model_json_schema(),
+        ),
+        types.FunctionDeclaration(
+            name="get_derived_alerts",
+            description=(
+                "Check threshold-based weather and air-quality advisories (heavy rain, heatwave, "
+                "strong wind, poor AQI) for the next few days. Not official IMD warnings."
+            ),
+            parameters_json_schema=GetDerivedAlertsArgs.model_json_schema(),
         ),
     ]
     return [types.Tool(function_declarations=declarations)]
@@ -74,6 +132,26 @@ async def execute_tool(
                 lon=parsed.lon,
                 days=parsed.days,
                 granularity=parsed.granularity,
+            )
+
+        if name == "get_historical_weather":
+            parsed = GetHistoricalWeatherArgs.model_validate(args)
+            return await get_historical_weather(
+                client,
+                lat=parsed.lat,
+                lon=parsed.lon,
+                start_date=parsed.start_date.isoformat(),
+                end_date=parsed.end_date.isoformat(),
+            )
+
+        if name == "get_air_quality":
+            parsed = GetAirQualityArgs.model_validate(args)
+            return await get_air_quality(client, lat=parsed.lat, lon=parsed.lon)
+
+        if name == "get_derived_alerts":
+            parsed = GetDerivedAlertsArgs.model_validate(args)
+            return await get_derived_alerts(
+                client, lat=parsed.lat, lon=parsed.lon, days=parsed.days
             )
 
         return {"error": f"Unknown tool '{name}'.", "retryable": False}

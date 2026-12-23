@@ -1,0 +1,347 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  deleteLocation,
+  fetchChatHistory,
+  fetchLocations,
+  saveLocation,
+  sendChatMessage,
+} from "./api.js";
+
+const SESSION_STORAGE_KEY = "vayu_vaani_session_id";
+
+const SAMPLE_PROMPTS = [
+  "Will it rain in Pune tomorrow?",
+  "Weekly forecast for Nashik",
+  "आज मुंबई में हवा कैसी है?",
+  "उद्या पुण्यात पाऊस पडेल का?",
+];
+
+function createSessionId() {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `sess-${Date.now()}`;
+}
+
+function getOrCreateSessionId() {
+  const existing = localStorage.getItem(SESSION_STORAGE_KEY);
+  if (existing) {
+    return existing;
+  }
+  const fresh = createSessionId();
+  localStorage.setItem(SESSION_STORAGE_KEY, fresh);
+  return fresh;
+}
+
+export default function App() {
+  const [sessionId, setSessionId] = useState(getOrCreateSessionId);
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const [locations, setLocations] = useState([]);
+  const [newLocationName, setNewLocationName] = useState("");
+  const [locationLoading, setLocationLoading] = useState(false);
+  const [locationError, setLocationError] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const messagesEndRef = useRef(null);
+
+  useEffect(() => {
+    fetchLocations()
+      .then(setLocations)
+      .catch((err) => setLocationError(err.message));
+  }, []);
+
+  useEffect(() => {
+    fetchChatHistory(sessionId)
+      .then((history) => {
+        setMessages(
+          history.map((item) => ({
+            id: item.id,
+            role: item.role,
+            content: item.content,
+            toolsUsed: item.tools_used || [],
+            sources: item.sources || [],
+            timestamp: item.timestamp || "",
+          }))
+        );
+      })
+      .catch(() => {
+        // Keep empty chat if history cannot be loaded on initial boot.
+      });
+  }, [sessionId]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, loading]);
+
+  async function submitQuestion(text) {
+    const trimmed = text.trim();
+    if (!trimmed || loading) {
+      return;
+    }
+
+    setError("");
+    setInput("");
+    const userMsg = { id: `user-${Date.now()}`, role: "user", content: trimmed };
+    setMessages((prev) => [...prev, userMsg]);
+    setLoading(true);
+
+    try {
+      const data = await sendChatMessage(sessionId, trimmed);
+      const assistantMsg = {
+        id: `assistant-${Date.now()}`,
+        role: "assistant",
+        content: data.reply,
+        toolsUsed: data.tools_used || [],
+        sources: data.sources || [],
+        timestamp: data.timestamp || "",
+      };
+      setMessages((prev) => [...prev, assistantMsg]);
+    } catch (err) {
+      setError(err.message || "Something went wrong while fetching weather data.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleFormSubmit(event) {
+    event.preventDefault();
+    submitQuestion(input);
+  }
+
+  function handleNewChat() {
+    const fresh = createSessionId();
+    localStorage.setItem(SESSION_STORAGE_KEY, fresh);
+    setSessionId(fresh);
+    setMessages([]);
+    setError("");
+  }
+
+  async function handleSaveLocation(event) {
+    event.preventDefault();
+    const trimmed = newLocationName.trim();
+    if (!trimmed || locationLoading) {
+      return;
+    }
+    setLocationError("");
+    setLocationLoading(true);
+    try {
+      const created = await saveLocation(trimmed);
+      setLocations((prev) => [created, ...prev]);
+      setNewLocationName("");
+    } catch (err) {
+      setLocationError(err.message);
+    } finally {
+      setLocationLoading(false);
+    }
+  }
+
+  async function handleDeleteLocation(id) {
+    setLocationError("");
+    try {
+      await deleteLocation(id);
+      setLocations((prev) => prev.filter((loc) => loc.id !== id));
+    } catch (err) {
+      setLocationError(err.message);
+    }
+  }
+
+  function handleSelectLocation(loc) {
+    setSidebarOpen(false);
+    submitQuestion(`What is the weather forecast and air quality in ${loc.name}?`);
+  }
+
+  return (
+    <div className="app-shell">
+      <aside
+        className={`sidebar ${sidebarOpen ? "sidebar--open" : ""}`}
+        aria-label="Saved locations"
+      >
+        <div className="sidebar__header">
+          <div>
+            <h1 className="brand-title">Vayu-Vaani</h1>
+            <p className="brand-subtitle">Grounded Weather Assistant</p>
+          </div>
+          <button
+            type="button"
+            className="btn-ghost mobile-only"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Close saved locations"
+          >
+            ✕
+          </button>
+        </div>
+
+        <button type="button" className="btn-secondary new-chat-btn" onClick={handleNewChat}>
+          + New Chat
+        </button>
+
+        <section className="saved-section">
+          <h2 className="section-heading">Saved Locations</h2>
+          <form className="location-form" onSubmit={handleSaveLocation}>
+            <label htmlFor="new-location-input" className="sr-only">
+              Add a city to saved locations
+            </label>
+            <input
+              id="new-location-input"
+              type="text"
+              placeholder="Add city (e.g. Pune)"
+              value={newLocationName}
+              onChange={(e) => setNewLocationName(e.target.value)}
+              disabled={locationLoading}
+            />
+            <button type="submit" className="btn-primary" disabled={locationLoading}>
+              {locationLoading ? "..." : "Save"}
+            </button>
+          </form>
+
+          {locationError && (
+            <p className="inline-error" role="alert">
+              {locationError}
+            </p>
+          )}
+
+          {locations.length === 0 ? (
+            <p className="empty-hint">No saved locations yet. Save a city for 1-click forecasts.</p>
+          ) : (
+            <ul className="location-list">
+              {locations.map((loc) => (
+                <li key={loc.id} className="location-item">
+                  <button
+                    type="button"
+                    className="location-item__select"
+                    onClick={() => handleSelectLocation(loc)}
+                  >
+                    <span className="location-item__name">{loc.name}</span>
+                    <span className="location-item__meta">
+                      {[loc.state, loc.country].filter(Boolean).join(", ")}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="location-item__delete"
+                    onClick={() => handleDeleteLocation(loc.id)}
+                    aria-label={`Remove ${loc.name}`}
+                    title={`Remove ${loc.name}`}
+                  >
+                    ✕
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </aside>
+
+      <main className="chat-main">
+        <header className="chat-header">
+          <button
+            type="button"
+            className="btn-ghost mobile-only"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open saved locations"
+          >
+            ☰ Locations
+          </button>
+          <span className="chat-header__status">English · हिन्दी · मराठी</span>
+        </header>
+
+        <section className="messages-container" aria-live="polite">
+          {messages.length === 0 && (
+            <div className="welcome-card">
+              <h2>Ask about weather, rain, air quality, or past temperatures</h2>
+              <p>
+                Every number is fetched live from Open-Meteo. Try a question in English, Hindi, or
+                Marathi:
+              </p>
+              <div className="prompt-chips">
+                {SAMPLE_PROMPTS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    className="prompt-chip"
+                    onClick={() => submitQuestion(prompt)}
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {messages.map((msg) => (
+            <article
+              key={msg.id}
+              className={`message ${msg.role === "user" ? "message--user" : "message--assistant"}`}
+            >
+              <div className="message__bubble">
+                <p className="message__text">{msg.content}</p>
+
+                {msg.role === "assistant" && (
+                  <footer className="message__meta">
+                    {msg.toolsUsed?.length > 0 && (
+                      <div className="tool-chips" aria-label="Tools used">
+                        {msg.toolsUsed.map((tool, idx) => (
+                          <span key={`${tool}-${idx}`} className="tool-chip">
+                            {tool}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {(msg.sources?.length > 0 || msg.timestamp) && (
+                      <p className="source-line">
+                        {msg.sources?.length > 0 ? msg.sources.join(", ") : "Open-Meteo"}
+                        {msg.timestamp ? ` · ${msg.timestamp}` : ""}
+                      </p>
+                    )}
+                  </footer>
+                )}
+              </div>
+            </article>
+          ))}
+
+          {loading && (
+            <div className="message message--assistant" role="status">
+              <div className="message__bubble message__bubble--loading">
+                Fetching weather data…
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div className="error-banner" role="alert">
+              {error}
+            </div>
+          )}
+
+          <div ref={messagesEndRef} />
+        </section>
+
+        <form className="chat-composer" onSubmit={handleFormSubmit}>
+          <label htmlFor="chat-input" className="sr-only">
+            Ask a weather question
+          </label>
+          <input
+            id="chat-input"
+            type="text"
+            className="chat-composer__input"
+            placeholder="Ask about rain, forecast, AQI, or past weather…"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            disabled={loading}
+          />
+          <button
+            type="submit"
+            className="btn-primary chat-composer__send"
+            disabled={loading || !input.trim()}
+          >
+            Send
+          </button>
+        </form>
+      </main>
+    </div>
+  );
+}

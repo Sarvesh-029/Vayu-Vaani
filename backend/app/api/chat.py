@@ -1,22 +1,24 @@
-"""Chat endpoint for conversational weather queries."""
+"""Chat endpoints with SQLAlchemy session history persistence."""
 
+import json
 import logging
-from collections import defaultdict
 from functools import lru_cache
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.agent.orchestrator import WeatherOrchestrator
 from app.config import Settings, get_settings
-from app.models.schemas import ChatRequest, ChatResponse
+from app.db import get_db
+from app.models.db_models import ChatMessage
+from app.models.schemas import ChatHistoryMessage, ChatRequest, ChatResponse
 from app.services.openmeteo_client import OpenMeteoClient
 
 logger = logging.getLogger("vayu_vaani.api.chat")
 
 router = APIRouter(tags=["chat"])
 
-# Phase 1 in-memory session history (replaced by SQLite persistence in Phase 2).
-_session_history: dict[str, list[dict[str, str]]] = defaultdict(list)
 MAX_SESSION_MESSAGES = 20
 
 
@@ -62,13 +64,49 @@ def get_orchestrator(
     )
 
 
+@router.get(
+    "/chat/{session_id}",
+    response_model=list[ChatHistoryMessage],
+    summary="Fetch chat history for a session",
+)
+async def get_chat_history(
+    session_id: str,
+    db: Session = Depends(get_db),  # noqa: B008
+) -> list[ChatHistoryMessage]:
+    """Return persisted chat messages for session_id in chronological order."""
+    rows = db.scalars(
+        select(ChatMessage)
+        .where(ChatMessage.session_id == session_id)
+        .order_by(ChatMessage.id.asc())
+    ).all()
+    return [
+        ChatHistoryMessage(
+            id=row.id,
+            role=row.role,
+            content=row.content,
+            tools_used=json.loads(row.tools_used_json or "[]"),
+            sources=json.loads(row.sources_json or "[]"),
+            timestamp=row.timestamp_label,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+
+
 @router.post("/chat", response_model=ChatResponse, summary="Ask a weather question")
 async def chat(
     payload: ChatRequest,
+    db: Session = Depends(get_db),  # noqa: B008
     orchestrator: WeatherOrchestrator = Depends(get_orchestrator),  # noqa: B008
 ) -> ChatResponse:
-    """Process a natural-language weather query using Gemini function calling."""
-    history = _session_history[payload.session_id]
+    """Process a natural-language weather query and persist the turn in the database."""
+    recent_rows = db.scalars(
+        select(ChatMessage)
+        .where(ChatMessage.session_id == payload.session_id)
+        .order_by(ChatMessage.id.desc())
+        .limit(MAX_SESSION_MESSAGES)
+    ).all()
+    history = [{"role": row.role, "content": row.content} for row in reversed(recent_rows)]
 
     try:
         result = await orchestrator.run(message=payload.message, history=history)
@@ -83,10 +121,24 @@ async def chat(
             detail="Failed to get a response from the language model.",
         ) from exc
 
-    history.append({"role": "user", "content": payload.message})
-    history.append({"role": "assistant", "content": result.reply})
-    if len(history) > MAX_SESSION_MESSAGES:
-        _session_history[payload.session_id] = history[-MAX_SESSION_MESSAGES:]
+    db.add(
+        ChatMessage(
+            session_id=payload.session_id,
+            role="user",
+            content=payload.message,
+        )
+    )
+    db.add(
+        ChatMessage(
+            session_id=payload.session_id,
+            role="assistant",
+            content=result.reply,
+            tools_used_json=json.dumps(result.tools_used),
+            sources_json=json.dumps(result.sources),
+            timestamp_label=result.timestamp,
+        )
+    )
+    db.commit()
 
     return ChatResponse(
         reply=result.reply,
