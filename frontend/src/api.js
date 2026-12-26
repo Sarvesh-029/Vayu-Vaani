@@ -46,3 +46,21 @@ export async function deleteLocation(id) {
   });
   return parseJsonOrThrow(response);
 }
+
+export async function fetchDashboard(lat, lon, { signal } = {}) {
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lon),
+  });
+  const response = await fetch(`${API_BASE}/dashboard?${params.toString()}`, { signal });
+  return parseJsonOrThrow(response);
+}
+
+export async function fetchCurrentWeather(lat, lon, { signal } = {}) {
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lon),
+  });
+  const response = await fetch(`${API_BASE}/current?${params.toString()}`, { signal });
+  return parseJsonOrThrow(response);
+}

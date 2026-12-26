@@ -6,6 +6,14 @@ import {
   saveLocation,
   sendChatMessage,
 } from "./api.js";
+import DashboardView from "./components/DashboardView.jsx";
+import MapView from "./components/MapView.jsx";
+
+const VIEW_TABS = [
+  { id: "chat", label: "Chat" },
+  { id: "dashboard", label: "Dashboard" },
+  { id: "map", label: "Map" },
+];
 
 const SESSION_STORAGE_KEY = "vayu_vaani_session_id";
 const LANG_STORAGE_KEY = "vayu_vaani_voice_lang";
@@ -65,6 +73,8 @@ export default function App() {
   );
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState(null);
+  const [activeTab, setActiveTab] = useState("chat");
+  const [selectedCityKey, setSelectedCityKey] = useState("default-pune");
 
   const messagesEndRef = useRef(null);
   const recognitionRef = useRef(null);
@@ -188,7 +198,11 @@ export default function App() {
 
   function handleSelectLocation(loc) {
     setSidebarOpen(false);
-    submitQuestion(`What is the weather forecast and air quality in ${loc.name}?`);
+    if (activeTab === "chat") {
+      submitQuestion(`What is the weather forecast and air quality in ${loc.name}?`);
+      return;
+    }
+    setSelectedCityKey(`saved-${loc.id}`);
   }
 
   function handleToggleMic() {
@@ -348,147 +362,199 @@ export default function App() {
           >
             ☰ Locations
           </button>
-          <div className="lang-picker">
-            <label htmlFor="voice-lang-select" className="lang-picker__label">
-              Language / Voice:
-            </label>
-            <select
-              id="voice-lang-select"
-              className="lang-picker__select"
-              value={voiceLang}
-              onChange={(e) => setVoiceLang(e.target.value)}
-            >
-              {VOICE_LANGUAGES.map((lang) => (
-                <option key={lang.code} value={lang.code}>
-                  {lang.label}
-                </option>
-              ))}
-            </select>
+
+          <div className="view-tabs" role="tablist" aria-label="Views">
+            {VIEW_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`tab-${tab.id}`}
+                className="view-tab"
+                aria-selected={activeTab === tab.id}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
+
+          {activeTab === "chat" && (
+            <div className="lang-picker">
+              <label htmlFor="voice-lang-select" className="lang-picker__label">
+                Language / Voice:
+              </label>
+              <select
+                id="voice-lang-select"
+                className="lang-picker__select"
+                value={voiceLang}
+                onChange={(e) => setVoiceLang(e.target.value)}
+              >
+                {VOICE_LANGUAGES.map((lang) => (
+                  <option key={lang.code} value={lang.code}>
+                    {lang.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </header>
 
-        <section className="messages-container" aria-live="polite">
-          {messages.length === 0 && (
-            <div className="welcome-card">
-              <h2>Ask about weather, rain, air quality, or past temperatures</h2>
-              <p>
-                Every number is fetched live from Open-Meteo. Try a question in English, Hindi, or
-                Marathi:
-              </p>
-              <div className="prompt-chips">
-                {SAMPLE_PROMPTS.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    className="prompt-chip"
-                    onClick={() => submitQuestion(prompt)}
-                  >
-                    {prompt}
-                  </button>
-                ))}
+        <div
+          role="tabpanel"
+          aria-labelledby="tab-chat"
+          className="tab-panel"
+          hidden={activeTab !== "chat"}
+        >
+          <section className="messages-container" aria-live="polite">
+            {messages.length === 0 && (
+              <div className="welcome-card">
+                <h2>Ask about weather, rain, air quality, or past temperatures</h2>
+                <p>
+                  Every number is fetched live from Open-Meteo. Try a question in English, Hindi, or
+                  Marathi:
+                </p>
+                <div className="prompt-chips">
+                  {SAMPLE_PROMPTS.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      className="prompt-chip"
+                      onClick={() => submitQuestion(prompt)}
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {messages.map((msg) => (
-            <article
-              key={msg.id}
-              className={`message ${msg.role === "user" ? "message--user" : "message--assistant"}`}
+            {messages.map((msg) => (
+              <article
+                key={msg.id}
+                className={`message ${msg.role === "user" ? "message--user" : "message--assistant"}`}
+              >
+                <div className="message__bubble">
+                  <p className="message__text">{msg.content}</p>
+
+                  {msg.role === "assistant" && (
+                    <footer className="message__meta">
+                      <div className="message__meta-row">
+                        {msg.toolsUsed?.length > 0 && (
+                          <div className="tool-chips" aria-label="Tools used">
+                            {msg.toolsUsed.map((tool, idx) => (
+                              <span key={`${tool}-${idx}`} className="tool-chip">
+                                {tool}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {ttsSupported && (
+                          <button
+                            type="button"
+                            className="btn-speak"
+                            onClick={() => handleReadAloud(msg)}
+                            aria-label={
+                              speakingId === msg.id ? "Stop reading aloud" : "Read response aloud"
+                            }
+                          >
+                            {speakingId === msg.id ? "⏹ Stop" : "🔊 Read aloud"}
+                          </button>
+                        )}
+                      </div>
+                      {(msg.sources?.length > 0 || msg.timestamp) && (
+                        <p className="source-line">
+                          {msg.sources?.length > 0 ? msg.sources.join(", ") : "Open-Meteo"}
+                          {msg.timestamp ? ` · ${msg.timestamp}` : ""}
+                        </p>
+                      )}
+                    </footer>
+                  )}
+                </div>
+              </article>
+            ))}
+
+            {loading && (
+              <div className="message message--assistant" role="status">
+                <div className="message__bubble message__bubble--loading">
+                  Fetching weather data…
+                </div>
+              </div>
+            )}
+
+            {error && (
+              <div className="error-banner" role="alert">
+                {error}
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </section>
+
+          <form className="chat-composer" onSubmit={handleFormSubmit}>
+            <label htmlFor="chat-input" className="sr-only">
+              Ask a weather question
+            </label>
+            <input
+              id="chat-input"
+              type="text"
+              className="chat-composer__input"
+              placeholder="Ask about rain, forecast, AQI, or past weather…"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              disabled={loading}
+            />
+            <button
+              type="button"
+              className={`btn-mic ${listening ? "btn-mic--active" : ""}`}
+              onClick={handleToggleMic}
+              disabled={loading || !sttSupported}
+              aria-label={listening ? "Stop voice input" : "Start voice input"}
+              title={
+                sttSupported
+                  ? listening
+                    ? "Stop listening"
+                    : `Speak (${voiceLang})`
+                  : "Speech recognition unavailable in this browser"
+              }
             >
-              <div className="message__bubble">
-                <p className="message__text">{msg.content}</p>
+              {listening ? "🎙 Listening…" : "🎙"}
+            </button>
+            <button
+              type="submit"
+              className="btn-primary chat-composer__send"
+              disabled={loading || !input.trim()}
+            >
+              Send
+            </button>
+          </form>
+        </div>
 
-                {msg.role === "assistant" && (
-                  <footer className="message__meta">
-                    <div className="message__meta-row">
-                      {msg.toolsUsed?.length > 0 && (
-                        <div className="tool-chips" aria-label="Tools used">
-                          {msg.toolsUsed.map((tool, idx) => (
-                            <span key={`${tool}-${idx}`} className="tool-chip">
-                              {tool}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {ttsSupported && (
-                        <button
-                          type="button"
-                          className="btn-speak"
-                          onClick={() => handleReadAloud(msg)}
-                          aria-label={
-                            speakingId === msg.id ? "Stop reading aloud" : "Read response aloud"
-                          }
-                        >
-                          {speakingId === msg.id ? "⏹ Stop" : "🔊 Read aloud"}
-                        </button>
-                      )}
-                    </div>
-                    {(msg.sources?.length > 0 || msg.timestamp) && (
-                      <p className="source-line">
-                        {msg.sources?.length > 0 ? msg.sources.join(", ") : "Open-Meteo"}
-                        {msg.timestamp ? ` · ${msg.timestamp}` : ""}
-                      </p>
-                    )}
-                  </footer>
-                )}
-              </div>
-            </article>
-          ))}
-
-          {loading && (
-            <div className="message message--assistant" role="status">
-              <div className="message__bubble message__bubble--loading">
-                Fetching weather data…
-              </div>
-            </div>
-          )}
-
-          {error && (
-            <div className="error-banner" role="alert">
-              {error}
-            </div>
-          )}
-
-          <div ref={messagesEndRef} />
-        </section>
-
-        <form className="chat-composer" onSubmit={handleFormSubmit}>
-          <label htmlFor="chat-input" className="sr-only">
-            Ask a weather question
-          </label>
-          <input
-            id="chat-input"
-            type="text"
-            className="chat-composer__input"
-            placeholder="Ask about rain, forecast, AQI, or past weather…"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            disabled={loading}
+        <div
+          role="tabpanel"
+          aria-labelledby="tab-dashboard"
+          className="tab-panel"
+          hidden={activeTab !== "dashboard"}
+        >
+          <DashboardView
+            savedLocations={locations}
+            selectedCityKey={selectedCityKey}
+            onSelectCityKey={setSelectedCityKey}
           />
-          <button
-            type="button"
-            className={`btn-mic ${listening ? "btn-mic--active" : ""}`}
-            onClick={handleToggleMic}
-            disabled={loading || !sttSupported}
-            aria-label={listening ? "Stop voice input" : "Start voice input"}
-            title={
-              sttSupported
-                ? listening
-                  ? "Stop listening"
-                  : `Speak (${voiceLang})`
-                : "Speech recognition unavailable in this browser"
-            }
-          >
-            {listening ? "🎙 Listening…" : "🎙"}
-          </button>
-          <button
-            type="submit"
-            className="btn-primary chat-composer__send"
-            disabled={loading || !input.trim()}
-          >
-            Send
-          </button>
-        </form>
+        </div>
+
+        <div
+          role="tabpanel"
+          aria-labelledby="tab-map"
+          className="tab-panel"
+          hidden={activeTab !== "map"}
+        >
+          <MapView
+            savedLocations={locations}
+            isActive={activeTab === "map"}
+            focusCityKey={selectedCityKey}
+          />
+        </div>
       </main>
     </div>
   );

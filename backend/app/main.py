@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from app.api.chat import get_openmeteo_client
 from app.api.chat import router as chat_router
+from app.api.dashboard import router as dashboard_router
 from app.api.health import router as health_router
 from app.api.locations import router as locations_router
 from app.config import Settings, get_settings
@@ -110,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health_router, prefix="/api")
     app.include_router(chat_router, prefix="/api")
     app.include_router(locations_router, prefix="/api")
+    app.include_router(dashboard_router, prefix="/api")
 
     return app
 
