@@ -8,7 +8,7 @@ from app.main import create_app
 
 def test_health_endpoint_returns_ok() -> None:
     """GET /api/health returns 200 with expected metadata and no secrets."""
-    settings = Settings(gemini_api_key="", gemini_model="gemini-3.8-flash", app_env="test")
+    settings = Settings(groq_api_key="", groq_model="openai/gpt-oss-120b", app_env="test")
     app = create_app(settings=settings)
     # Override cached dependency so test settings are used
     from app.config import get_settings
@@ -23,8 +23,8 @@ def test_health_endpoint_returns_ok() -> None:
     assert data["status"] == "ok"
     assert data["app_name"] == "Vayu-Vaani"
     assert data["environment"] == "test"
-    assert data["model"] == "gemini-3.8-flash"
-    assert data["gemini_configured"] is False
+    assert data["model"] == "openai/gpt-oss-120b"
+    assert data["llm_configured"] is False
     assert "timestamp" in data
 
 

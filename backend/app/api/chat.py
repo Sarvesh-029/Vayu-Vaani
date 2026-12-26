@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.agent.orchestrator import WeatherOrchestrator
+from app.agent.orchestrator import LLMIntegrationError, WeatherOrchestrator
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models.db_models import ChatMessage
@@ -52,15 +52,16 @@ def get_orchestrator(
     openmeteo_client: OpenMeteoClient = Depends(get_openmeteo_client),  # noqa: B008
 ) -> WeatherOrchestrator:
     """FastAPI dependency constructing WeatherOrchestrator from settings."""
-    if not settings.gemini_api_key.strip():
+    if not settings.groq_api_key.strip():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="GEMINI_API_KEY is not configured on the server.",
+            detail="GROQ_API_KEY is not configured on the server.",
         )
     return WeatherOrchestrator(
-        api_key=settings.gemini_api_key,
-        model_name=settings.gemini_model,
+        api_key=settings.groq_api_key,
+        model_name=settings.groq_model,
         openmeteo_client=openmeteo_client,
+        timeout_seconds=settings.request_timeout_seconds,
     )
 
 
@@ -110,6 +111,8 @@ async def chat(
 
     try:
         result = await orchestrator.run(message=payload.message, history=history)
+    except LLMIntegrationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except HTTPException:
         raise
     except Exception as exc:

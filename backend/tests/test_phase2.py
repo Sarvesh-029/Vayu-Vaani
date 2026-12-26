@@ -139,7 +139,7 @@ async def test_historical_tool_rejects_inverted_dates() -> None:
 def test_locations_crud_endpoints(tmp_path: Path) -> None:
     """POST, GET, duplicate check, and DELETE work on /api/locations."""
     db_url = f"sqlite:///{tmp_path / 'locations_test.db'}"
-    settings = Settings(gemini_api_key="test-key", database_url=db_url)
+    settings = Settings(groq_api_key="test-key", database_url=db_url)
     app = create_app(settings=settings)
     app.dependency_overrides[get_settings] = lambda: settings
 

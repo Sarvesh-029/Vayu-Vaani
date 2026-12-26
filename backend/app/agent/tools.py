@@ -1,10 +1,9 @@
-"""Gemini tool declarations, Pydantic argument validation, and async dispatcher."""
+"""OpenAI-compatible tool declarations, Pydantic validation, and async dispatcher."""
 
 import logging
 from datetime import date
 from typing import Any, Literal
 
-from google.genai import types
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.services.air_quality import get_air_quality
@@ -66,51 +65,51 @@ class GetDerivedAlertsArgs(BaseModel):
     days: int = Field(default=3, ge=1, le=7, description="Number of days to evaluate (1 to 7).")
 
 
-def build_gemini_tools() -> list[types.Tool]:
-    """Build Gemini FunctionDeclaration tool definitions from Pydantic schemas."""
+def build_groq_tools() -> list[dict[str, Any]]:
+    """Build OpenAI-compatible function tool definitions from Pydantic schemas."""
     declarations = [
-        types.FunctionDeclaration(
-            name="geocode_location",
-            description=(
+        {
+            "name": "geocode_location",
+            "description": (
                 "Resolve a place name (city, town, village) to latitude, longitude, "
                 "state/country, timezone, and ambiguity status. Always call this before "
                 "weather tools when given a place name."
             ),
-            parameters_json_schema=GeocodeLocationArgs.model_json_schema(),
-        ),
-        types.FunctionDeclaration(
-            name="get_forecast",
-            description=(
+            "parameters": GeocodeLocationArgs.model_json_schema(),
+        },
+        {
+            "name": "get_forecast",
+            "description": (
                 "Fetch current conditions, hourly forecast, or daily forecast from Open-Meteo "
                 "for the given latitude and longitude."
             ),
-            parameters_json_schema=GetForecastArgs.model_json_schema(),
-        ),
-        types.FunctionDeclaration(
-            name="get_historical_weather",
-            description=(
+            "parameters": GetForecastArgs.model_json_schema(),
+        },
+        {
+            "name": "get_historical_weather",
+            "description": (
                 "Fetch historical aggregated weather statistics (mean/max/min temperature, "
                 "total rainfall, rainy days) for a date range."
             ),
-            parameters_json_schema=GetHistoricalWeatherArgs.model_json_schema(),
-        ),
-        types.FunctionDeclaration(
-            name="get_air_quality",
-            description=(
+            "parameters": GetHistoricalWeatherArgs.model_json_schema(),
+        },
+        {
+            "name": "get_air_quality",
+            "description": (
                 "Fetch current air quality (US AQI, European AQI, PM2.5, PM10) for coordinates."
             ),
-            parameters_json_schema=GetAirQualityArgs.model_json_schema(),
-        ),
-        types.FunctionDeclaration(
-            name="get_derived_alerts",
-            description=(
+            "parameters": GetAirQualityArgs.model_json_schema(),
+        },
+        {
+            "name": "get_derived_alerts",
+            "description": (
                 "Check threshold-based weather and air-quality advisories (heavy rain, heatwave, "
                 "strong wind, poor AQI) for the next few days. Not official IMD warnings."
             ),
-            parameters_json_schema=GetDerivedAlertsArgs.model_json_schema(),
-        ),
+            "parameters": GetDerivedAlertsArgs.model_json_schema(),
+        },
     ]
-    return [types.Tool(function_declarations=declarations)]
+    return [{"type": "function", "function": declaration} for declaration in declarations]
 
 
 async def execute_tool(

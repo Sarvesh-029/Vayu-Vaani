@@ -50,7 +50,7 @@ async def lifespan(app: FastAPI):
         settings.app_name,
         settings.app_version,
         settings.app_env,
-        settings.gemini_model,
+        settings.groq_model,
     )
     om_client = get_openmeteo_client(settings)
     scheduler = start_alert_scheduler(
@@ -71,7 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title=resolved_settings.app_name,
         version=resolved_settings.app_version,
-        description="Grounded conversational weather assistant powered by Open-Meteo and Gemini.",
+        description="Grounded conversational weather assistant powered by Groq and Open-Meteo.",
         docs_url="/docs",
         redoc_url="/redoc",
         openapi_url="/openapi.json",

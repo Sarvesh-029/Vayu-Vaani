@@ -1,1 +1,1 @@
-"""Gemini weather agent package."""
+"""Groq-powered weather agent package."""

@@ -1,6 +1,6 @@
 # Vayu-Vaani
 
-**Vayu-Vaani** is a grounded conversational weather assistant for **English**, **Hindi (हिन्दी)**, and **Marathi (मराठी)** queries. The LLM (Google Gemini) decides which weather tools to call via function calling, the backend fetches real data from Open-Meteo, and the assistant explains the result in the user's language without ever inventing weather numbers.
+**Vayu-Vaani** is a grounded conversational weather assistant for **English**, **Hindi (हिन्दी)**, and **Marathi (मराठी)** queries. The LLM (Groq, through its OpenAI-compatible API) decides which weather tools to call via function calling, the backend fetches real data from Open-Meteo, and the assistant explains the result in the user's language without ever inventing weather numbers.
 
 > **Demo**: _[Demo GIF placeholder — record a walkthrough of English/Hindi/Marathi queries, saved locations, and voice I/O]_
 
@@ -10,8 +10,8 @@
 flowchart LR
     User["User (Web UI / Voice)"] -->|"POST /api/chat"| API["FastAPI Backend"]
     API -->|"Load/Save History"| DB[("SQLite / PostgreSQL")]
-    API -->|"Run Turn"| Orch["WeatherOrchestrator (Gemini SDK)"]
-    Orch <-->|"Function Calling (max 5 loops)"| Gemini["Google Gemini API"]
+    API -->|"Run Turn"| Orch["WeatherOrchestrator (OpenAI Python SDK)"]
+    Orch <-->|"Function Calling (max 5 loops)"| Groq["Groq API"]
     Orch -->|"Validated Args"| Tools["Tool Dispatcher + TTL Cache"]
     Tools --> Geo["Open-Meteo Geocoding"]
     Tools --> Fcst["Open-Meteo Forecast"]
@@ -25,7 +25,7 @@ flowchart LR
 ## Key Features
 
 - **Grounded Answers Only**: All temperatures, rain probabilities, wind speeds, UV index, and AQI values come directly from Open-Meteo tool responses, ending with `Source: Open-Meteo, fetched <timestamp> IST`.
-- **5 Gemini Function-Calling Tools**:
+- **5 Groq Function-Calling Tools**:
   - `geocode_location`: Resolves place names to coordinates, timezone, and ambiguity status.
   - `get_forecast`: Current, hourly, or daily forecasts (1–16 days).
   - `get_historical_weather`: Aggregated mean/max/min temperature and total rainfall from the Open-Meteo Archive.
@@ -41,14 +41,14 @@ flowchart LR
 
 **Windows PowerShell**:
 ```powershell
-Copy-Item .env.example .env
-# Edit .env and set GEMINI_API_KEY=...
+Copy-Item backend/.env.example .env
+# Edit .env and set GROQ_API_KEY=... (GROQ_MODEL defaults to openai/gpt-oss-120b)
 ```
 
 **Linux / macOS**:
 ```bash
-cp .env.example .env
-# Edit .env and set GEMINI_API_KEY=...
+cp backend/.env.example .env
+# Edit .env and set GROQ_API_KEY=... (GROQ_MODEL defaults to openai/gpt-oss-120b)
 ```
 
 ### 2. Run the Backend
@@ -87,7 +87,7 @@ Open `http://localhost:5173`.
 ### 4. Docker (Backend)
 
 ```powershell
-Copy-Item .env.example .env
+Copy-Item backend/.env.example .env
 docker compose up --build
 ```
 
@@ -109,7 +109,7 @@ npm run build
 ```
 
 ### 25-Question Multilingual Evaluation
-Requires `GEMINI_API_KEY` in `.env` and internet access:
+Requires `GROQ_API_KEY` in `.env` and internet access:
 ```powershell
 cd backend
 .\.venv\Scripts\Activate.ps1

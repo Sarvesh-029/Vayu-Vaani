@@ -31,7 +31,11 @@ EVAL_QUESTIONS: list[dict[str, str]] = [
     {"id": "Q02", "lang": "en", "query": "What is the current temperature in Mumbai?"},
     {"id": "Q03", "lang": "en", "query": "Weekly forecast for Nashik"},
     {"id": "Q04", "lang": "en", "query": "How is the air quality in Delhi right now?"},
-    {"id": "Q05", "lang": "en", "query": "Are there any weather advisories for Nagpur over the next 3 days?"},
+    {
+        "id": "Q05",
+        "lang": "en",
+        "query": "Are there any weather advisories for Nagpur over the next 3 days?",
+    },
     {"id": "Q06", "lang": "en", "query": "Was July 2025 hotter than July 2024 in Mumbai?"},
     {"id": "Q07", "lang": "en", "query": "How much rain did Bengaluru get in August 2025?"},
     {"id": "Q08", "lang": "en", "query": "What is the UV index and wind speed in Jaipur today?"},
@@ -93,8 +97,8 @@ def find_ungrounded_numbers(reply: str, tool_outputs: list[dict[str, Any]]) -> l
 async def run_evaluation() -> list[EvalRow]:
     """Run all 25 evaluation questions and write results to console and eval/results.md."""
     settings = get_settings()
-    if not settings.gemini_api_key.strip():
-        raise RuntimeError("GEMINI_API_KEY must be set in .env before running eval/run_eval.py")
+    if not settings.groq_api_key.strip():
+        raise RuntimeError("GROQ_API_KEY must be set in .env before running eval/run_eval.py")
 
     om_client = OpenMeteoClient(
         timeout_seconds=settings.request_timeout_seconds,
@@ -123,9 +127,10 @@ async def run_evaluation() -> list[EvalRow]:
         orig_exec = orch_mod.execute_tool
         orch_mod.execute_tool = _capture_and_run
         orchestrator = WeatherOrchestrator(
-            api_key=settings.gemini_api_key,
-            model_name=settings.gemini_model,
+            api_key=settings.groq_api_key,
+            model_name=settings.groq_model,
             openmeteo_client=om_client,
+            timeout_seconds=settings.request_timeout_seconds,
         )
 
         started = time.perf_counter()
@@ -153,7 +158,7 @@ async def run_evaluation() -> list[EvalRow]:
                     tools_used=[],
                     latency_s=latency,
                     ungrounded_numbers=[],
-                    error=str(exc),
+                    error=(str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__),
                 )
             )
         finally:
@@ -183,7 +188,8 @@ def write_results(rows: list[EvalRow]) -> None:
             halluc = "PASS (grounded)"
             status = "OK"
         lines.append(
-            f"| {r.qid} | {r.lang} | {r.query} | {tools} | {r.latency_s:.2f} | {halluc} | {status} |"
+            f"| {r.qid} | {r.lang} | {r.query} | {tools} | {r.latency_s:.2f} | {halluc} | "
+            f"{status} |"
         )
 
     report = "\n".join(lines) + "\n"

@@ -18,7 +18,7 @@ class HealthResponse(BaseModel):
     version: str
     environment: str
     model: str
-    gemini_configured: bool
+    llm_configured: bool
     timestamp: str
 
 
@@ -30,7 +30,7 @@ async def health_check(settings: Settings = Depends(get_settings)) -> HealthResp
         app_name=settings.app_name,
         version=settings.app_version,
         environment=settings.app_env,
-        model=settings.gemini_model,
-        gemini_configured=bool(settings.gemini_api_key.strip()),
+        model=settings.groq_model,
+        llm_configured=bool(settings.groq_api_key.strip()),
         timestamp=datetime.now(UTC).isoformat(),
     )
