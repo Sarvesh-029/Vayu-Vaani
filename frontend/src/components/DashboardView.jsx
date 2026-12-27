@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fetchDashboard } from "../api.js";
+import { fetchAlerts, fetchDashboard } from "../api.js";
 import { mergeCities } from "../cities.js";
+
+const ALERT_TYPE_LABELS = {
+  heavy_rain: "Heavy Rain",
+  heatwave: "Heatwave",
+  strong_wind: "Strong Wind",
+  poor_aqi: "Poor AQI",
+};
 
 function formatNumber(value, unit = "", digits = 1) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) {
@@ -62,6 +69,12 @@ export default function DashboardView({ savedLocations, selectedCityKey, onSelec
   const [retryToken, setRetryToken] = useState(0);
   const requestIdRef = useRef(0);
 
+  const [alertsData, setAlertsData] = useState(null);
+  const [alertsLoading, setAlertsLoading] = useState(false);
+  const [alertsError, setAlertsError] = useState("");
+  const [alertsRetryToken, setAlertsRetryToken] = useState(0);
+  const alertsRequestIdRef = useRef(0);
+
   useEffect(() => {
     if (!selectedCity) {
       return;
@@ -95,6 +108,41 @@ export default function DashboardView({ savedLocations, selectedCityKey, onSelec
       controller.abort();
     };
   }, [selectedCity?.lat, selectedCity?.lon, retryToken]);
+
+  useEffect(() => {
+    if (!selectedCity) {
+      return;
+    }
+
+    const requestId = ++alertsRequestIdRef.current;
+    const controller = new AbortController();
+    setAlertsLoading(true);
+    setAlertsError("");
+
+    fetchAlerts(selectedCity.lat, selectedCity.lon, { signal: controller.signal })
+      .then((payload) => {
+        if (alertsRequestIdRef.current !== requestId) {
+          return;
+        }
+        setAlertsData(payload);
+      })
+      .catch((err) => {
+        if (err?.name === "AbortError" || alertsRequestIdRef.current !== requestId) {
+          return;
+        }
+        setAlertsData(null);
+        setAlertsError(err.message || "Failed to load weather advisories.");
+      })
+      .finally(() => {
+        if (alertsRequestIdRef.current === requestId) {
+          setAlertsLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [selectedCity?.lat, selectedCity?.lon, alertsRetryToken]);
 
   const current = data?.current || {};
   const air = data?.air;
@@ -152,6 +200,77 @@ export default function DashboardView({ savedLocations, selectedCityKey, onSelec
           </button>
         </div>
       )}
+
+      <section className="dashboard-section alerts-section" aria-labelledby="alerts-heading">
+        <div className="alerts-header">
+          <h3 id="alerts-heading" className="dashboard-section__title">
+            Weather &amp; AQI Advisories
+          </h3>
+          <span className="alerts-disclaimer">
+            Automated advisory, not an official IMD warning
+          </span>
+        </div>
+
+        {alertsLoading && (
+          <div className="status-banner" role="status">
+            Checking advisories for {selectedCity?.name}…
+          </div>
+        )}
+
+        {!alertsLoading && alertsError && (
+          <div className="error-banner dashboard-error" role="alert">
+            <span>Could not load advisories: {alertsError}</span>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setAlertsRetryToken((t) => t + 1)}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {!alertsLoading && !alertsError && alertsData && alertsData.alerts?.length === 0 && (
+          <p className="empty-hint alerts-empty">
+            No active advisories triggered for {selectedCity?.name} over the next{" "}
+            {alertsData.days || 3} days.
+          </p>
+        )}
+
+        {!alertsLoading && !alertsError && alertsData?.alerts?.length > 0 && (
+          <div className="alerts-grid">
+            {alertsData.alerts.map((alert, idx) => (
+              <article
+                key={`${alert.type}-${alert.date}-${idx}`}
+                className={`alert-card alert-card--${alert.severity === "high" ? "high" : "moderate"}`}
+              >
+                <div className="alert-card__top">
+                  <strong className="alert-card__type">
+                    {ALERT_TYPE_LABELS[alert.type] || alert.type}
+                  </strong>
+                  <span className={`severity-badge severity-badge--${alert.severity}`}>
+                    {alert.severity}
+                  </span>
+                </div>
+                <div className="alert-card__meta">
+                  <span>Date: {alert.date}</span>
+                  <span>
+                    Triggered:{" "}
+                    <strong>
+                      {formatNumber(alert.metric_value, alert.unit || "")}
+                    </strong>{" "}
+                    (threshold {formatNumber(alert.threshold, alert.unit || "")})
+                  </span>
+                </div>
+                {alert.message && <p className="alert-card__msg">{alert.message}</p>}
+                <p className="alert-card__disclaimer">
+                  Automated advisory, not an official IMD warning
+                </p>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
 
       {data && !error && (
         <>

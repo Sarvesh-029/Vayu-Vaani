@@ -1,0 +1,38 @@
+{
+  "drying_clothes": {
+    "rain_probability_pct": { "risky": 30, "avoid": 60 },
+    "precipitation_mm": { "risky": 0.2, "avoid": 1.0 },
+    "wind_speed_kmh": { "risky": 35, "avoid": 50 },
+    "temp_min_c": { "risky": 15, "avoid": 10 },
+    "temp_max_c": { "risky": 44, "avoid": 48 },
+    "uv_index": { "risky": null, "avoid": null },
+    "us_aqi": { "risky": 201, "avoid": 301 }
+  },
+  "outdoor_sport": {
+    "rain_probability_pct": { "risky": 35, "avoid": 65 },
+    "precipitation_mm": { "risky": 0.5, "avoid": 2.0 },
+    "wind_speed_kmh": { "risky": 30, "avoid": 45 },
+    "temp_min_c": { "risky": 12, "avoid": 6 },
+    "temp_max_c": { "risky": 36, "avoid": 40 },
+    "uv_index": { "risky": 6, "avoid": 8 },
+    "us_aqi": { "risky": 101, "avoid": 151 }
+  },
+  "walking": {
+    "rain_probability_pct": { "risky": 40, "avoid": 70 },
+    "precipitation_mm": { "risky": 0.5, "avoid": 2.5 },
+    "wind_speed_kmh": { "risky": 35, "avoid": 50 },
+    "temp_min_c": { "risky": 10, "avoid": 5 },
+    "temp_max_c": { "risky": 37, "avoid": 41 },
+    "uv_index": { "risky": 6, "avoid": 8 },
+    "us_aqi": { "risky": 101, "avoid": 151 }
+  },
+  "two_wheeler_travel": {
+    "rain_probability_pct": { "risky": 40, "avoid": 70 },
+    "precipitation_mm": { "risky": 0.5, "avoid": 2.0 },
+    "wind_speed_kmh": { "risky": 30, "avoid": 45 },
+    "temp_min_c": { "risky": 10, "avoid": 5 },
+    "temp_max_c": { "risky": 40, "avoid": 43 },
+    "uv_index": { "risky": 7, "avoid": 9 },
+    "us_aqi": { "risky": 151, "avoid": 201 }
+  }
+}

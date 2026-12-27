@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.api.chat import get_openmeteo_client
 from app.services.air_quality import get_air_quality
+from app.services.alerts import get_derived_alerts
 from app.services.forecast import get_forecast
 from app.services.openmeteo_client import OpenMeteoClient, OpenMeteoError
 
@@ -102,3 +103,24 @@ async def get_current_weather(
         "source": result.get("source", "Open-Meteo"),
         "fetched_at": result.get("fetched_at"),
     }
+
+
+@router.get(
+    "/alerts",
+    summary="Fetch rule-based derived weather and air-quality advisories",
+)
+async def get_alerts(
+    lat: LatQuery,
+    lon: LonQuery,
+    days: Annotated[int, Query(ge=1, le=7)] = 3,
+    om_client: OpenMeteoClient = Depends(get_openmeteo_client),  # noqa: B008
+) -> dict[str, Any]:
+    """Evaluate derived weather and air-quality alerts for coordinates."""
+    try:
+        return await get_derived_alerts(om_client, lat=lat, lon=lon, days=days)
+    except OpenMeteoError as exc:
+        logger.warning("Alerts fetch failed for (%s, %s): %s", lat, lon, exc.message)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=exc.message,
+        ) from exc

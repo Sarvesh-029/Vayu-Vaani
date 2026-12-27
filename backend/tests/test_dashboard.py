@@ -192,3 +192,86 @@ def test_dashboard_and_current_validate_coordinates() -> None:
     assert r1.status_code == 422
     assert r2.status_code == 422
     assert r3.status_code == 422
+
+
+@respx.mock
+def test_alerts_endpoint_returns_triggered_alerts() -> None:
+    """GET /api/alerts returns derived alerts with disclaimer and triggering values."""
+    respx.get(FORECAST_API_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "latitude": 19.07,
+                "longitude": 72.87,
+                "timezone": "Asia/Kolkata",
+                "daily": {
+                    "time": ["2026-12-27", "2026-12-28"],
+                    "weather_code": [65, 1],
+                    "temperature_2m_max": [31.0, 41.5],
+                    "temperature_2m_min": [24.0, 27.0],
+                    "precipitation_sum": [120.0, 0.0],
+                    "precipitation_probability_max": [95, 5],
+                    "wind_speed_10m_max": [20.0, 15.0],
+                    "uv_index_max": [5.0, 8.0],
+                },
+            },
+        )
+    )
+    respx.get(AIR_QUALITY_API_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "latitude": 19.07,
+                "longitude": 72.87,
+                "timezone": "Asia/Kolkata",
+                "current": {"time": "2026-12-27T20:00", "us_aqi": 165, "pm2_5": 80.0, "pm10": 110.0},
+            },
+        )
+    )
+
+    client = _make_test_client()
+    response = client.get("/api/alerts", params={"lat": 19.07, "lon": 72.87})
+
+    assert response.status_code == 200
+    data = response.json()
+    assert "not an official IMD warning" in data["disclaimer"]
+    assert data["alert_count"] == 3
+    types = {a["type"] for a in data["alerts"]}
+    assert types == {"heavy_rain", "heatwave", "poor_aqi"}
+
+
+@respx.mock
+def test_alerts_endpoint_returns_empty_when_no_thresholds_exceeded() -> None:
+    """GET /api/alerts returns alert_count=0 and empty list when weather is mild."""
+    respx.get(FORECAST_API_URL).mock(side_effect=_mock_forecast_handler)
+    respx.get(AIR_QUALITY_API_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "latitude": 18.52,
+                "longitude": 73.85,
+                "timezone": "Asia/Kolkata",
+                "current": {"time": "2026-12-27T20:00", "us_aqi": 55, "pm2_5": 14.0, "pm10": 25.0},
+            },
+        )
+    )
+
+    client = _make_test_client()
+    response = client.get("/api/alerts", params={"lat": 18.52, "lon": 73.85})
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["alert_count"] == 0
+    assert data["alerts"] == []
+
+
+@respx.mock
+def test_alerts_endpoint_returns_502_on_openmeteo_failure() -> None:
+    """GET /api/alerts returns 502 if Open-Meteo fails."""
+    respx.get(FORECAST_API_URL).mock(return_value=httpx.Response(503))
+
+    client = _make_test_client()
+    response = client.get("/api/alerts", params={"lat": 18.52, "lon": 73.85})
+
+    assert response.status_code == 502
+

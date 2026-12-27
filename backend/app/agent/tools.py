@@ -1,11 +1,12 @@
 """OpenAI-compatible tool declarations, Pydantic validation, and async dispatcher."""
 
 import logging
-from datetime import date
+from datetime import date as DateType
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from app.services.activity_planner import ActivityType, check_activity_suitability
 from app.services.air_quality import get_air_quality
 from app.services.alerts import get_derived_alerts
 from app.services.forecast import get_forecast
@@ -39,8 +40,8 @@ class GetHistoricalWeatherArgs(BaseModel):
 
     lat: float = Field(..., ge=-90.0, le=90.0, description="Latitude in decimal degrees.")
     lon: float = Field(..., ge=-180.0, le=180.0, description="Longitude in decimal degrees.")
-    start_date: date = Field(..., description="Start date in YYYY-MM-DD format.")
-    end_date: date = Field(..., description="End date in YYYY-MM-DD format.")
+    start_date: DateType = Field(..., description="Start date in YYYY-MM-DD format.")
+    end_date: DateType = Field(..., description="End date in YYYY-MM-DD format.")
 
     @model_validator(mode="after")
     def validate_date_range(self) -> GetHistoricalWeatherArgs:
@@ -63,6 +64,29 @@ class GetDerivedAlertsArgs(BaseModel):
     lat: float = Field(..., ge=-90.0, le=90.0, description="Latitude in decimal degrees.")
     lon: float = Field(..., ge=-180.0, le=180.0, description="Longitude in decimal degrees.")
     days: int = Field(default=3, ge=1, le=7, description="Number of days to evaluate (1 to 7).")
+
+
+class CheckActivityArgs(BaseModel):
+    """Arguments for evaluating whether a time window is suitable for an activity."""
+
+    lat: float = Field(..., ge=-90.0, le=90.0, description="Latitude in decimal degrees.")
+    lon: float = Field(..., ge=-180.0, le=180.0, description="Longitude in decimal degrees.")
+    activity: ActivityType = Field(
+        ...,
+        description=(
+            "Activity type: 'drying_clothes', 'outdoor_sport', 'walking', or 'two_wheeler_travel'."
+        ),
+    )
+    date: DateType = Field(..., description="Target date in YYYY-MM-DD format (in location timezone).")
+    start_hour: int = Field(..., ge=0, le=23, description="Start hour (0-23, inclusive).")
+    end_hour: int = Field(..., ge=0, le=23, description="End hour (0-23, inclusive).")
+
+    @model_validator(mode="after")
+    def validate_hour_range(self) -> "CheckActivityArgs":
+        """Ensure start_hour is not after end_hour."""
+        if self.start_hour > self.end_hour:
+            raise ValueError("start_hour must be on or before end_hour.")
+        return self
 
 
 def build_groq_tools() -> list[dict[str, Any]]:
@@ -108,6 +132,15 @@ def build_groq_tools() -> list[dict[str, Any]]:
             ),
             "parameters": GetDerivedAlertsArgs.model_json_schema(),
         },
+        {
+            "name": "check_activity",
+            "description": (
+                "Evaluate whether a specific date and hour range in the location's timezone is "
+                "good, risky, or should be avoided for an activity (drying_clothes, outdoor_sport, "
+                "walking, two_wheeler_travel), returning numeric reasons and a better slot if any."
+            ),
+            "parameters": CheckActivityArgs.model_json_schema(),
+        },
     ]
     return [{"type": "function", "function": declaration} for declaration in declarations]
 
@@ -151,6 +184,18 @@ async def execute_tool(
             parsed = GetDerivedAlertsArgs.model_validate(args)
             return await get_derived_alerts(
                 client, lat=parsed.lat, lon=parsed.lon, days=parsed.days
+            )
+
+        if name == "check_activity":
+            parsed = CheckActivityArgs.model_validate(args)
+            return await check_activity_suitability(
+                client,
+                lat=parsed.lat,
+                lon=parsed.lon,
+                activity=parsed.activity,
+                target_date=parsed.date.isoformat(),
+                start_hour=parsed.start_hour,
+                end_hour=parsed.end_hour,
             )
 
         return {"error": f"Unknown tool '{name}'.", "retryable": False}

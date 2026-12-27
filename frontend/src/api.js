@@ -64,3 +64,12 @@ export async function fetchCurrentWeather(lat, lon, { signal } = {}) {
   const response = await fetch(`${API_BASE}/current?${params.toString()}`, { signal });
   return parseJsonOrThrow(response);
 }
+
+export async function fetchAlerts(lat, lon, { signal } = {}) {
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lon),
+  });
+  const response = await fetch(`${API_BASE}/alerts?${params.toString()}`, { signal });
+  return parseJsonOrThrow(response);
+}
