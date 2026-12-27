@@ -152,7 +152,9 @@ def evaluate_hourly_window(
                 {
                     "metric": "forecast",
                     "level": "unknown",
-                    "message": "No hourly forecast records available for the requested time window.",
+                    "message": (
+                        "No hourly forecast records available for the requested time window."
+                    ),
                 }
             ],
             "metrics": {},
@@ -298,9 +300,7 @@ def _find_better_slot(
         return None
 
     window_len = requested_end - requested_start + 1
-    by_hour = {
-        h: r for r in day_records if (h := _parse_hour(r.get("time"))) is not None
-    }
+    by_hour = {h: r for r in day_records if (h := _parse_hour(r.get("time"))) is not None}
 
     best: dict[str, Any] | None = None
     best_rank = VERDICT_RANK.get(requested_verdict, 3)
@@ -451,9 +451,7 @@ async def check_activity_suitability(
         "outside_forecast": False,
         "aqi_applied": aqi_applied,
         "aqi_note": (
-            None
-            if aqi_applied
-            else "Current AQI reading was not applied to future or past hours."
+            None if aqi_applied else "Current AQI reading was not applied to future or past hours."
         ),
         "reasons": eval_res["reasons"],
         "metrics": eval_res["metrics"],

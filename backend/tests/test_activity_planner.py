@@ -58,14 +58,18 @@ def test_evaluate_hourly_window_verdicts_and_boundaries() -> None:
         activity="drying_clothes",
     )
     assert risky_res["verdict"] == "risky"
-    assert any(r["metric"] == "rain_probability_pct" and r["value"] == 30 for r in risky_res["reasons"])
+    assert any(
+        r["metric"] == "rain_probability_pct" and r["value"] == 30 for r in risky_res["reasons"]
+    )
 
     avoid_res = evaluate_hourly_window(
         [_hour_record(14, rain_prob=60)],
         activity="drying_clothes",
     )
     assert avoid_res["verdict"] == "avoid"
-    assert any(r["metric"] == "rain_probability_pct" and r["value"] == 60 for r in avoid_res["reasons"])
+    assert any(
+        r["metric"] == "rain_probability_pct" and r["value"] == 60 for r in avoid_res["reasons"]
+    )
 
 
 def test_evaluate_hourly_window_missing_data_never_returns_good() -> None:
@@ -121,7 +125,12 @@ async def test_check_activity_finds_better_slot_and_skips_current_aqi_for_later_
                 "latitude": 18.52,
                 "longitude": 73.85,
                 "timezone": "Asia/Kolkata",
-                "current": {"time": "2026-12-27T20:00", "us_aqi": 250, "pm2_5": 110.0, "pm10": 150.0},
+                "current": {
+                    "time": "2026-12-27T20:00",
+                    "us_aqi": 250,
+                    "pm2_5": 110.0,
+                    "pm10": 150.0,
+                },
             },
         )
     )

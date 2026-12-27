@@ -224,7 +224,12 @@ def test_alerts_endpoint_returns_triggered_alerts() -> None:
                 "latitude": 19.07,
                 "longitude": 72.87,
                 "timezone": "Asia/Kolkata",
-                "current": {"time": "2026-12-27T20:00", "us_aqi": 165, "pm2_5": 80.0, "pm10": 110.0},
+                "current": {
+                    "time": "2026-12-27T20:00",
+                    "us_aqi": 165,
+                    "pm2_5": 80.0,
+                    "pm10": 110.0,
+                },
             },
         )
     )
@@ -274,4 +279,3 @@ def test_alerts_endpoint_returns_502_on_openmeteo_failure() -> None:
     response = client.get("/api/alerts", params={"lat": 18.52, "lon": 73.85})
 
     assert response.status_code == 502
-

@@ -1,7 +1,7 @@
 """OpenAI-compatible tool declarations, Pydantic validation, and async dispatcher."""
 
+import datetime
 import logging
-from datetime import date as DateType
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
@@ -40,8 +40,8 @@ class GetHistoricalWeatherArgs(BaseModel):
 
     lat: float = Field(..., ge=-90.0, le=90.0, description="Latitude in decimal degrees.")
     lon: float = Field(..., ge=-180.0, le=180.0, description="Longitude in decimal degrees.")
-    start_date: DateType = Field(..., description="Start date in YYYY-MM-DD format.")
-    end_date: DateType = Field(..., description="End date in YYYY-MM-DD format.")
+    start_date: datetime.date = Field(..., description="Start date in YYYY-MM-DD format.")
+    end_date: datetime.date = Field(..., description="End date in YYYY-MM-DD format.")
 
     @model_validator(mode="after")
     def validate_date_range(self) -> GetHistoricalWeatherArgs:
@@ -77,12 +77,14 @@ class CheckActivityArgs(BaseModel):
             "Activity type: 'drying_clothes', 'outdoor_sport', 'walking', or 'two_wheeler_travel'."
         ),
     )
-    date: DateType = Field(..., description="Target date in YYYY-MM-DD format (in location timezone).")
+    date: datetime.date = Field(
+        ..., description="Target date in YYYY-MM-DD format (in location timezone)."
+    )
     start_hour: int = Field(..., ge=0, le=23, description="Start hour (0-23, inclusive).")
     end_hour: int = Field(..., ge=0, le=23, description="End hour (0-23, inclusive).")
 
     @model_validator(mode="after")
-    def validate_hour_range(self) -> "CheckActivityArgs":
+    def validate_hour_range(self) -> CheckActivityArgs:
         """Ensure start_hour is not after end_hour."""
         if self.start_hour > self.end_hour:
             raise ValueError("start_hour must be on or before end_hour.")
