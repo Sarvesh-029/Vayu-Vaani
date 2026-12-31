@@ -1,0 +1,18 @@
+{
+  "hourly": {
+    "rain_probability_pct": { "risky": 35, "avoid": 65 },
+    "precipitation_mm": { "risky": 0.5, "avoid": 2.0 },
+    "wind_speed_kmh": { "risky": 30, "avoid": 45 },
+    "temp_max_c": { "risky": 36, "avoid": 40 },
+    "temp_min_c": { "risky": 10, "avoid": 5 },
+    "uv_index": { "risky": 6, "avoid": 8 }
+  },
+  "daily": {
+    "rain_probability_pct": { "risky": 40, "avoid": 70 },
+    "precipitation_mm": { "risky": 5.0, "avoid": 25.0 },
+    "wind_speed_kmh": { "risky": 30, "avoid": 45 },
+    "temp_max_c": { "risky": 37, "avoid": 41 },
+    "temp_min_c": { "risky": 10, "avoid": 5 },
+    "uv_index": { "risky": 7, "avoid": 9 }
+  }
+}

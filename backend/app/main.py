@@ -14,6 +14,7 @@ from app.api.chat import router as chat_router
 from app.api.dashboard import router as dashboard_router
 from app.api.health import router as health_router
 from app.api.locations import router as locations_router
+from app.api.tasks import router as tasks_router
 from app.config import Settings, get_settings
 from app.db import init_db
 from app.models import db_models as _db_models  # noqa: F401
@@ -112,6 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(chat_router, prefix="/api")
     app.include_router(locations_router, prefix="/api")
     app.include_router(dashboard_router, prefix="/api")
+    app.include_router(tasks_router, prefix="/api")
 
     return app
 

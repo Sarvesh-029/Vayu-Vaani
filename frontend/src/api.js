@@ -73,3 +73,33 @@ export async function fetchAlerts(lat, lon, { signal } = {}) {
   const response = await fetch(`${API_BASE}/alerts?${params.toString()}`, { signal });
   return parseJsonOrThrow(response);
 }
+
+export async function fetchTasks({ signal } = {}) {
+  const response = await fetch(`${API_BASE}/tasks`, { signal });
+  return parseJsonOrThrow(response);
+}
+
+export async function createTask(payload) {
+  const response = await fetch(`${API_BASE}/tasks`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function updateTask(id, payload) {
+  const response = await fetch(`${API_BASE}/tasks/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function deleteTask(id) {
+  const response = await fetch(`${API_BASE}/tasks/${id}`, {
+    method: "DELETE",
+  });
+  return parseJsonOrThrow(response);
+}

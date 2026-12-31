@@ -1,5 +1,8 @@
 """Tests for the check_activity planner, thresholds, missing data, and AQI rules."""
 
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
 import httpx
 import respx
 
@@ -89,7 +92,7 @@ async def test_check_activity_finds_better_slot_and_skips_current_aqi_for_later_
     """Future hours do not use current AQI, and a better slot on the same day is returned."""
     # Mock 24 hours for tomorrow (or a day in forecast) where 14:00-15:00 is rainy (avoid)
     # and 08:00-09:00 is clear (good).
-    target_day = "2026-12-28"
+    target_day = (datetime.now(ZoneInfo("Asia/Kolkata")).date() + timedelta(days=1)).isoformat()
     times = [f"{target_day}T{h:02d}:00" for h in range(24)]
     rain_probs = [10] * 24
     precips = [0.0] * 24

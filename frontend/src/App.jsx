@@ -8,11 +8,13 @@ import {
 } from "./api.js";
 import DashboardView from "./components/DashboardView.jsx";
 import MapView from "./components/MapView.jsx";
+import PlannerView from "./components/PlannerView.jsx";
 
 const VIEW_TABS = [
   { id: "chat", label: "Chat" },
   { id: "dashboard", label: "Dashboard" },
   { id: "map", label: "Map" },
+  { id: "planner", label: "Planner" },
 ];
 
 const SESSION_STORAGE_KEY = "vayu_vaani_session_id";
@@ -554,6 +556,15 @@ export default function App() {
             isActive={activeTab === "map"}
             focusCityKey={selectedCityKey}
           />
+        </div>
+
+        <div
+          role="tabpanel"
+          aria-labelledby="tab-planner"
+          className="tab-panel"
+          hidden={activeTab !== "planner"}
+        >
+          <PlannerView savedLocations={locations} />
         </div>
       </main>
     </div>

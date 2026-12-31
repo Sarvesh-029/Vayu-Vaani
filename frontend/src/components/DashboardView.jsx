@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchAlerts, fetchDashboard } from "../api.js";
 import { mergeCities } from "../cities.js";
+import DashboardCharts from "./DashboardCharts.jsx";
 
 const ALERT_TYPE_LABELS = {
   heavy_rain: "Heavy Rain",
@@ -332,6 +333,8 @@ export default function DashboardView({ savedLocations, selectedCityKey, onSelec
               </div>
             </div>
           </section>
+
+          <DashboardCharts hourly={data?.hourly} daily={daily} currentTime={current.time} />
 
           <section className="dashboard-section" aria-labelledby="hourly-heading">
             <h3 id="hourly-heading" className="dashboard-section__title">

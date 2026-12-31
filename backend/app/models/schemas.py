@@ -1,8 +1,10 @@
 """Pydantic request and response schemas for the API."""
 
+from datetime import date as date_type
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ChatRequest(BaseModel):
@@ -57,3 +59,78 @@ class LocationResponse(BaseModel):
     country: str | None = None
     timezone: str
     created_at: datetime
+
+
+def _validate_iso_date(value: str) -> str:
+    date_type.fromisoformat(value)
+    return value
+
+
+class TaskCreateRequest(BaseModel):
+    """Request body for POST /api/tasks."""
+
+    title: str = Field(..., min_length=1, max_length=200)
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    location_name: str = Field(..., min_length=1, max_length=120)
+    lat: float = Field(..., ge=-90.0, le=90.0)
+    lon: float = Field(..., ge=-180.0, le=180.0)
+    timezone: str = Field(default="UTC", min_length=1, max_length=64)
+    is_outdoor: bool = True
+    completed: bool = False
+
+    @field_validator("date")
+    @classmethod
+    def check_valid_date(cls, value: str) -> str:
+        """Ensure date is a valid calendar YYYY-MM-DD."""
+        return _validate_iso_date(value)
+
+
+class TaskUpdateRequest(BaseModel):
+    """Request body for PATCH /api/tasks/{task_id}."""
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    clear_time: bool = False
+    location_name: str | None = Field(default=None, min_length=1, max_length=120)
+    lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    lon: float | None = Field(default=None, ge=-180.0, le=180.0)
+    timezone: str | None = Field(default=None, min_length=1, max_length=64)
+    is_outdoor: bool | None = None
+    completed: bool | None = None
+
+    @field_validator("date")
+    @classmethod
+    def check_valid_date(cls, value: str | None) -> str | None:
+        """Ensure date is a valid calendar YYYY-MM-DD when provided."""
+        if value is None:
+            return None
+        return _validate_iso_date(value)
+
+
+class TaskWeatherVerdict(BaseModel):
+    """Weather suitability verdict for an open outdoor task."""
+
+    status: Literal["good", "risky", "avoid", "no_forecast", "weather_error"]
+    label: str
+    reason: str | None = None
+
+
+class TaskResponse(BaseModel):
+    """Serialized planner task with computed group and optional weather verdict."""
+
+    id: int
+    title: str
+    date: str
+    time: str | None = None
+    location_name: str
+    lat: float
+    lon: float
+    timezone: str
+    is_outdoor: bool
+    completed: bool
+    group: Literal["overdue", "today", "upcoming", "done"]
+    weather: TaskWeatherVerdict | None = None
+    created_at: datetime
+    updated_at: datetime
