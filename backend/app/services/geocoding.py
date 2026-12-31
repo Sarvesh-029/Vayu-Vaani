@@ -168,7 +168,11 @@ async def reverse_geocode_coordinates(
                 )
             else:
                 async with httpx.AsyncClient(timeout=10.0) as client:
-                    response = await client.get(NOMINATIM_REVERSE_URL, params=params, headers=headers)
+                    response = await client.get(
+                        NOMINATIM_REVERSE_URL,
+                        params=params,
+                        headers=headers,
+                    )
         except httpx.TimeoutException as exc:
             raise OpenMeteoError("Reverse geocoding request timed out.", retryable=True) from exc
         except httpx.RequestError as exc:

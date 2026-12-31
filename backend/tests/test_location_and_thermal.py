@@ -116,7 +116,7 @@ def test_thermal_grid_batched_request_and_missing_data() -> None:
         assert len(lats) == 4
         assert len(lons) == 4
         items = []
-        for idx, (lat, lon) in enumerate(zip(lats, lons)):
+        for idx, (lat, lon) in enumerate(zip(lats, lons, strict=True)):
             temp = None if idx == 2 else 25.0 + idx
             items.append(
                 {
