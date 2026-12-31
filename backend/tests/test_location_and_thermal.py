@@ -110,6 +110,7 @@ async def test_reverse_geocode_failure_returns_502_without_logging_coords(
 @respx.mock
 def test_thermal_grid_batched_request_and_missing_data() -> None:
     """GET /api/thermal-grid batches Open-Meteo in one call and preserves missing points."""
+
     def _mock_batch(request: httpx.Request) -> httpx.Response:
         lats = request.url.params["latitude"].split(",")
         lons = request.url.params["longitude"].split(",")
