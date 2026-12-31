@@ -110,7 +110,14 @@ async def chat(
     history = [{"role": row.role, "content": row.content} for row in reversed(recent_rows)]
 
     try:
-        result = await orchestrator.run(message=payload.message, history=history)
+        default_loc = (
+            payload.default_location.model_dump() if payload.default_location is not None else None
+        )
+        result = await orchestrator.run(
+            message=payload.message,
+            history=history,
+            default_location=default_loc,
+        )
     except LLMIntegrationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except HTTPException:

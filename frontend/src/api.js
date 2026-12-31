@@ -12,11 +12,20 @@ async function parseJsonOrThrow(response) {
   return data;
 }
 
-export async function sendChatMessage(sessionId, message) {
+export async function sendChatMessage(sessionId, message, defaultLocation = null) {
+  const body = { session_id: sessionId, message };
+  if (defaultLocation && typeof defaultLocation.lat === "number" && typeof defaultLocation.lon === "number") {
+    body.default_location = {
+      name: defaultLocation.name || null,
+      lat: defaultLocation.lat,
+      lon: defaultLocation.lon,
+      timezone: defaultLocation.timezone || null,
+    };
+  }
   const response = await fetch(`${API_BASE}/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session_id: sessionId, message }),
+    body: JSON.stringify(body),
   });
   return parseJsonOrThrow(response);
 }
@@ -71,6 +80,28 @@ export async function fetchAlerts(lat, lon, { signal } = {}) {
     lon: String(lon),
   });
   const response = await fetch(`${API_BASE}/alerts?${params.toString()}`, { signal });
+  return parseJsonOrThrow(response);
+}
+
+export async function reverseGeocode(lat, lon, { signal } = {}) {
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lon),
+  });
+  const response = await fetch(`${API_BASE}/geocode/reverse?${params.toString()}`, { signal });
+  return parseJsonOrThrow(response);
+}
+
+export async function fetchThermalGrid({ south, west, north, east, rows = 5, cols = 5 }, { signal } = {}) {
+  const params = new URLSearchParams({
+    south: String(south),
+    west: String(west),
+    north: String(north),
+    east: String(east),
+    rows: String(rows),
+    cols: String(cols),
+  });
+  const response = await fetch(`${API_BASE}/thermal-grid?${params.toString()}`, { signal });
   return parseJsonOrThrow(response);
 }
 

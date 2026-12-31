@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.api.chat import get_openmeteo_client
 from app.services.air_quality import get_air_quality
 from app.services.alerts import get_derived_alerts
-from app.services.forecast import get_forecast
+from app.services.forecast import MAX_THERMAL_GRID_POINTS, get_forecast, get_thermal_grid
+from app.services.geocoding import reverse_geocode_coordinates
 from app.services.openmeteo_client import OpenMeteoClient, OpenMeteoError
 
 logger = logging.getLogger("vayu_vaani.api.dashboard")
@@ -120,6 +121,65 @@ async def get_alerts(
         return await get_derived_alerts(om_client, lat=lat, lon=lon, days=days)
     except OpenMeteoError as exc:
         logger.warning("Alerts fetch failed for (%s, %s): %s", lat, lon, exc.message)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=exc.message,
+        ) from exc
+
+
+@router.get(
+    "/geocode/reverse",
+    summary="Reverse geocode coordinates to a place name via Nominatim",
+)
+async def reverse_geocode(
+    lat: LatQuery,
+    lon: LonQuery,
+) -> dict[str, Any]:
+    """Resolve coordinates to a place name without storing or logging coordinates."""
+    try:
+        return await reverse_geocode_coordinates(lat, lon)
+    except OpenMeteoError as exc:
+        logger.warning("Reverse geocoding failed: %s", exc.message)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=exc.message,
+        ) from exc
+
+
+@router.get(
+    "/thermal-grid",
+    summary="Fetch a batched 2m air temperature grid for the visible map bounds",
+)
+async def get_map_thermal_grid(
+    south: Annotated[float, Query(ge=-90.0, le=90.0)],
+    west: Annotated[float, Query(ge=-180.0, le=180.0)],
+    north: Annotated[float, Query(ge=-90.0, le=90.0)],
+    east: Annotated[float, Query(ge=-180.0, le=180.0)],
+    rows: Annotated[int, Query(ge=2, le=6)] = 5,
+    cols: Annotated[int, Query(ge=2, le=6)] = 5,
+    om_client: OpenMeteoClient = Depends(get_openmeteo_client),  # noqa: B008
+) -> dict[str, Any]:
+    """Fetch a bounded grid of 2 m air temperatures in one batched Open-Meteo call."""
+    if south >= north or west >= east or rows * cols > MAX_THERMAL_GRID_POINTS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "Invalid grid bounds or size (south < north, west < east, "
+                f"rows * cols <= {MAX_THERMAL_GRID_POINTS})."
+            ),
+        )
+    try:
+        return await get_thermal_grid(
+            om_client,
+            south=south,
+            west=west,
+            north=north,
+            east=east,
+            rows=rows,
+            cols=cols,
+        )
+    except OpenMeteoError as exc:
+        logger.warning("Thermal grid fetch failed: %s", exc.message)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=exc.message,

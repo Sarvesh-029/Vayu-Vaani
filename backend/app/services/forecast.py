@@ -133,3 +133,66 @@ async def get_forecast(
         result["daily"] = _build_daily_block(payload.get("daily") or {})
 
     return result
+
+
+MAX_THERMAL_GRID_POINTS = 36
+
+
+async def get_thermal_grid(
+    client: OpenMeteoClient,
+    *,
+    south: float,
+    west: float,
+    north: float,
+    east: float,
+    rows: int = 5,
+    cols: int = 5,
+) -> dict[str, Any]:
+    """Fetch a 2D grid of 2 m air temperatures in one batched Open-Meteo request."""
+    if rows < 2 or cols < 2 or rows * cols > MAX_THERMAL_GRID_POINTS:
+        raise ValueError(
+            f"Grid dimensions must be >= 2x2 and at most {MAX_THERMAL_GRID_POINTS} points."
+        )
+    if south >= north:
+        raise ValueError("south must be less than north.")
+    if west >= east:
+        raise ValueError("west must be less than east.")
+
+    lats = [round(south + (north - south) * r / (rows - 1), 3) for r in range(rows)]
+    lons = [round(west + (east - west) * c / (cols - 1), 3) for c in range(cols)]
+
+    grid_coords = [(lat, lon) for lat in lats for lon in lons]
+    params = {
+        "latitude": ",".join(str(lat) for lat, _ in grid_coords),
+        "longitude": ",".join(str(lon) for _, lon in grid_coords),
+        "current": "temperature_2m",
+        "timezone": "auto",
+    }
+
+    batch = await client.get_json_batch(FORECAST_API_URL, params=params)
+    points: list[dict[str, Any]] = []
+    data_time: str | None = None
+
+    for idx, (lat, lon) in enumerate(grid_coords):
+        item = batch[idx] if idx < len(batch) else {}
+        current = item.get("current") if isinstance(item, dict) else None
+        temp = current.get("temperature_2m") if isinstance(current, dict) else None
+        if data_time is None and isinstance(current, dict) and current.get("time"):
+            data_time = str(current["time"])
+        points.append(
+            {
+                "lat": lat,
+                "lon": lon,
+                "temperature_c": float(temp) if isinstance(temp, (int, float)) else None,
+            }
+        )
+
+    return {
+        "bounds": {"south": south, "west": west, "north": north, "east": east},
+        "rows": rows,
+        "cols": cols,
+        "points": points,
+        "data_time": data_time,
+        "source": "Open-Meteo",
+        "fetched_at": format_ist_timestamp(),
+    }

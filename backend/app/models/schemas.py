@@ -7,11 +7,24 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+class DefaultLocation(BaseModel):
+    """Ephemeral client-provided default location (not persisted on server)."""
+
+    name: str | None = Field(default=None, max_length=120)
+    lat: float = Field(..., ge=-90.0, le=90.0)
+    lon: float = Field(..., ge=-180.0, le=180.0)
+    timezone: str | None = Field(default=None, max_length=64)
+
+
 class ChatRequest(BaseModel):
     """Request body for POST /api/chat."""
 
     session_id: str = Field(..., min_length=1, max_length=128, description="Client session ID.")
     message: str = Field(..., min_length=1, max_length=2000, description="User weather question.")
+    default_location: DefaultLocation | None = Field(
+        default=None,
+        description="Optional client-side default location used when no city is named.",
+    )
 
 
 class ChatResponse(BaseModel):

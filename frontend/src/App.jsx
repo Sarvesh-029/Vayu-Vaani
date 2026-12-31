@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   deleteLocation,
   fetchChatHistory,
   fetchLocations,
+  reverseGeocode,
   saveLocation,
   sendChatMessage,
 } from "./api.js";
+import { mergeCities } from "./cities.js";
 import DashboardView from "./components/DashboardView.jsx";
 import MapView from "./components/MapView.jsx";
 import PlannerView from "./components/PlannerView.jsx";
@@ -19,6 +21,14 @@ const VIEW_TABS = [
 
 const SESSION_STORAGE_KEY = "vayu_vaani_session_id";
 const LANG_STORAGE_KEY = "vayu_vaani_voice_lang";
+const LOCATION_PREF_KEY = "vayu_vaani_location_pref";
+const SELECTED_CITY_STORAGE_KEY = "vayu_vaani_selected_city_key";
+
+function formatCoordsLabel(lat, lon) {
+  const latDir = lat >= 0 ? "N" : "S";
+  const lonDir = lon >= 0 ? "E" : "W";
+  return `${Math.abs(lat).toFixed(4)}° ${latDir}, ${Math.abs(lon).toFixed(4)}° ${lonDir}`;
+}
 
 const VOICE_LANGUAGES = [
   { code: "en-IN", label: "English (India)" },
@@ -76,13 +86,142 @@ export default function App() {
   const [listening, setListening] = useState(false);
   const [speakingId, setSpeakingId] = useState(null);
   const [activeTab, setActiveTab] = useState("chat");
-  const [selectedCityKey, setSelectedCityKey] = useState("default-pune");
+  const [selectedCityKey, setSelectedCityKey] = useState(
+    () => localStorage.getItem(SELECTED_CITY_STORAGE_KEY) || ""
+  );
+  const [myLocation, setMyLocation] = useState(null);
+  const [geoLoading, setGeoLoading] = useState(false);
+  const [geoError, setGeoError] = useState("");
 
   const messagesEndRef = useRef(null);
   const recognitionRef = useRef(null);
 
   const sttSupported = Boolean(getSpeechRecognitionCtor());
   const ttsSupported = typeof window !== "undefined" && "speechSynthesis" in window;
+
+  const cities = useMemo(() => mergeCities(locations), [locations]);
+
+  const activeDefaultLocation = useMemo(() => {
+    if (selectedCityKey === "my-location" && myLocation) {
+      return {
+        name: myLocation.name,
+        lat: myLocation.lat,
+        lon: myLocation.lon,
+        timezone: "auto",
+      };
+    }
+    if (selectedCityKey) {
+      const city = cities.find((c) => c.key === selectedCityKey);
+      if (city) {
+        return {
+          name: city.name,
+          lat: city.lat,
+          lon: city.lon,
+          timezone: city.timezone || "Asia/Kolkata",
+        };
+      }
+    }
+    if (myLocation) {
+      return {
+        name: myLocation.name,
+        lat: myLocation.lat,
+        lon: myLocation.lon,
+        timezone: "auto",
+      };
+    }
+    return null;
+  }, [selectedCityKey, myLocation, cities]);
+
+  const handleSelectCityKey = useCallback((key) => {
+    setSelectedCityKey(key);
+    if (key) {
+      localStorage.setItem(SELECTED_CITY_STORAGE_KEY, key);
+      if (key !== "my-location") {
+        localStorage.setItem(LOCATION_PREF_KEY, "city");
+        setGeoError("");
+      }
+    } else {
+      localStorage.removeItem(SELECTED_CITY_STORAGE_KEY);
+    }
+  }, []);
+
+  const requestMyLocation = useCallback(() => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGeoError("Geolocation is not supported in this browser. Please pick a city.");
+      localStorage.removeItem(LOCATION_PREF_KEY);
+      setSelectedCityKey((prev) => (prev === "my-location" ? "" : prev));
+      return;
+    }
+
+    setGeoLoading(true);
+    setGeoError("");
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const { latitude, longitude, accuracy } = position.coords;
+        const coordsLabel = formatCoordsLabel(latitude, longitude);
+        let resolved = {
+          lat: latitude,
+          lon: longitude,
+          accuracy: typeof accuracy === "number" ? accuracy : null,
+          name: coordsLabel,
+          state: "",
+          country: "",
+          displayName: coordsLabel,
+          reverseFailed: false,
+        };
+
+        try {
+          const geo = await reverseGeocode(latitude, longitude);
+          if (geo?.name) {
+            resolved = {
+              ...resolved,
+              name: geo.name,
+              state: geo.state || "",
+              country: geo.country || "",
+              displayName: geo.display_name || geo.name,
+              reverseFailed: false,
+            };
+          } else {
+            resolved.reverseFailed = true;
+          }
+        } catch {
+          resolved.reverseFailed = true;
+        }
+
+        setMyLocation(resolved);
+        localStorage.setItem(LOCATION_PREF_KEY, "my-location");
+        localStorage.setItem(SELECTED_CITY_STORAGE_KEY, "my-location");
+        setSelectedCityKey("my-location");
+        setGeoLoading(false);
+      },
+      (err) => {
+        localStorage.removeItem(LOCATION_PREF_KEY);
+        setSelectedCityKey((prev) => (prev === "my-location" ? "" : prev));
+        localStorage.removeItem(SELECTED_CITY_STORAGE_KEY);
+
+        if (err.code === 1) {
+          setGeoError(
+            "Location permission was denied. Please allow location access or pick a city."
+          );
+        } else if (err.code === 2) {
+          setGeoError("Your location is currently unavailable. Please pick a city.");
+        } else if (err.code === 3) {
+          setGeoError("Location request timed out. Please try again or pick a city.");
+        } else {
+          setGeoError("Could not determine your location. Please pick a city.");
+        }
+        setGeoLoading(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  }, []);
+
+  useEffect(() => {
+    if (localStorage.getItem(LOCATION_PREF_KEY) === "my-location") {
+      requestMyLocation();
+    }
+  }, [requestMyLocation]);
 
   useEffect(() => {
     localStorage.setItem(LANG_STORAGE_KEY, voiceLang);
@@ -139,7 +278,7 @@ export default function App() {
     setLoading(true);
 
     try {
-      const data = await sendChatMessage(sessionId, trimmed);
+      const data = await sendChatMessage(sessionId, trimmed, activeDefaultLocation);
       const assistantMsg = {
         id: `assistant-${Date.now()}`,
         role: "assistant",
@@ -200,11 +339,11 @@ export default function App() {
 
   function handleSelectLocation(loc) {
     setSidebarOpen(false);
+    const key = `saved-${loc.id}`;
+    handleSelectCityKey(key);
     if (activeTab === "chat") {
       submitQuestion(`What is the weather forecast and air quality in ${loc.name}?`);
-      return;
     }
-    setSelectedCityKey(`saved-${loc.id}`);
   }
 
   function handleToggleMic() {
@@ -381,26 +520,79 @@ export default function App() {
             ))}
           </div>
 
-          {activeTab === "chat" && (
-            <div className="lang-picker">
-              <label htmlFor="voice-lang-select" className="lang-picker__label">
-                Language / Voice:
+          <div className="header-actions">
+            <button
+              type="button"
+              className={`btn-location ${selectedCityKey === "my-location" && myLocation ? "btn-location--active" : ""}`}
+              onClick={requestMyLocation}
+              disabled={geoLoading}
+              aria-label="Use my location"
+            >
+              {geoLoading
+                ? "Locating…"
+                : myLocation && selectedCityKey === "my-location"
+                  ? `📍 ${myLocation.name}`
+                  : "📍 Use my location"}
+            </button>
+
+            {activeTab === "chat" && (
+              <div className="lang-picker">
+                <label htmlFor="voice-lang-select" className="lang-picker__label">
+                  Language / Voice:
+                </label>
+                <select
+                  id="voice-lang-select"
+                  className="lang-picker__select"
+                  value={voiceLang}
+                  onChange={(e) => setVoiceLang(e.target.value)}
+                >
+                  {VOICE_LANGUAGES.map((lang) => (
+                    <option key={lang.code} value={lang.code}>
+                      {lang.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        </header>
+
+        {geoError && (
+          <div className="error-banner geo-error-banner" role="alert">
+            <span>{geoError}</span>
+            <div className="geo-error-banner__actions">
+              <label htmlFor="geo-fallback-city" className="sr-only">
+                Pick a city
               </label>
               <select
-                id="voice-lang-select"
-                className="lang-picker__select"
-                value={voiceLang}
-                onChange={(e) => setVoiceLang(e.target.value)}
+                id="geo-fallback-city"
+                className="city-selector__select"
+                value={selectedCityKey}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    handleSelectCityKey(e.target.value);
+                  }
+                }}
               >
-                {VOICE_LANGUAGES.map((lang) => (
-                  <option key={lang.code} value={lang.code}>
-                    {lang.label}
+                <option value="">Pick a city…</option>
+                {cities.map((city) => (
+                  <option key={city.key} value={city.key}>
+                    {city.name}
+                    {city.state ? `, ${city.state}` : ""}
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setGeoError("")}
+                aria-label="Dismiss location error"
+              >
+                ✕
+              </button>
             </div>
-          )}
-        </header>
+          </div>
+        )}
 
         <div
           role="tabpanel"
@@ -541,7 +733,11 @@ export default function App() {
           <DashboardView
             savedLocations={locations}
             selectedCityKey={selectedCityKey}
-            onSelectCityKey={setSelectedCityKey}
+            onSelectCityKey={handleSelectCityKey}
+            myLocation={myLocation}
+            onUseMyLocation={requestMyLocation}
+            geoLoading={geoLoading}
+            geoError={geoError}
           />
         </div>
 
@@ -555,6 +751,7 @@ export default function App() {
             savedLocations={locations}
             isActive={activeTab === "map"}
             focusCityKey={selectedCityKey}
+            myLocation={myLocation}
           />
         </div>
 

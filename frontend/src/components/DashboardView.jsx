@@ -57,12 +57,35 @@ function getNext12Hours(hourly, currentTime) {
   return hourly.slice(startIndex, startIndex + 12);
 }
 
-export default function DashboardView({ savedLocations, selectedCityKey, onSelectCityKey }) {
+export default function DashboardView({
+  savedLocations,
+  selectedCityKey,
+  onSelectCityKey,
+  myLocation,
+  onUseMyLocation,
+  geoLoading,
+  geoError,
+}) {
   const cities = useMemo(() => mergeCities(savedLocations), [savedLocations]);
-  const selectedCity = useMemo(
-    () => cities.find((c) => c.key === selectedCityKey) || cities[0],
-    [cities, selectedCityKey]
-  );
+  const selectedCity = useMemo(() => {
+    if (selectedCityKey === "my-location" && myLocation) {
+      return {
+        key: "my-location",
+        name: myLocation.name,
+        state: myLocation.state,
+        country: myLocation.country,
+        lat: myLocation.lat,
+        lon: myLocation.lon,
+        accuracy: myLocation.accuracy,
+        reverseFailed: myLocation.reverseFailed,
+        isMyLocation: true,
+      };
+    }
+    if (!selectedCityKey) {
+      return null;
+    }
+    return cities.find((c) => c.key === selectedCityKey) || null;
+  }, [cities, selectedCityKey, myLocation]);
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -152,6 +175,7 @@ export default function DashboardView({ savedLocations, selectedCityKey, onSelec
     [data?.hourly, current.time]
   );
   const daily = data?.daily || [];
+  const todayForecast = daily[0] || null;
 
   return (
     <div className="dashboard-view">
@@ -166,6 +190,10 @@ export default function DashboardView({ savedLocations, selectedCityKey, onSelec
             value={selectedCity?.key || ""}
             onChange={(e) => onSelectCityKey(e.target.value)}
           >
+            <option value="">Pick a city…</option>
+            {myLocation && (
+              <option value="my-location">📍 My location ({myLocation.name})</option>
+            )}
             {cities.map((city) => (
               <option key={city.key} value={city.key}>
                 {city.name}
@@ -174,6 +202,14 @@ export default function DashboardView({ savedLocations, selectedCityKey, onSelec
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={onUseMyLocation}
+            disabled={geoLoading}
+          >
+            {geoLoading ? "Locating…" : "Use my location"}
+          </button>
         </div>
 
         {data?.fetched_at && (
@@ -182,6 +218,17 @@ export default function DashboardView({ savedLocations, selectedCityKey, onSelec
           </p>
         )}
       </div>
+
+      {!selectedCity && !loading && (
+        <div className="welcome-card dashboard-empty-card">
+          <h2>No location selected</h2>
+          <p>
+            {geoError
+              ? "Location access is unavailable. Pick a city from the dropdown above to view weather and AQI."
+              : "Click \"Use my location\" for local weather and AQI, or pick a city from the dropdown above."}
+          </p>
+        </div>
+      )}
 
       {loading && (
         <div className="status-banner" role="status">
@@ -202,7 +249,8 @@ export default function DashboardView({ savedLocations, selectedCityKey, onSelec
         </div>
       )}
 
-      <section className="dashboard-section alerts-section" aria-labelledby="alerts-heading">
+      {selectedCity && (
+        <section className="dashboard-section alerts-section" aria-labelledby="alerts-heading">
         <div className="alerts-header">
           <h3 id="alerts-heading" className="dashboard-section__title">
             Weather &amp; AQI Advisories
@@ -271,16 +319,34 @@ export default function DashboardView({ savedLocations, selectedCityKey, onSelec
             ))}
           </div>
         )}
-      </section>
+        </section>
+      )}
 
-      {data && !error && (
+      {selectedCity && data && !error && (
         <>
           <section className="dashboard-hero" aria-label="Current conditions">
             <div className="dashboard-hero__main">
               <div>
-                <h2 className="dashboard-hero__city">{selectedCity?.name}</h2>
+                <h2 className="dashboard-hero__city">
+                  {selectedCity.name}
+                  {selectedCity.isMyLocation && (
+                    <span className="location-badge">My location</span>
+                  )}
+                </h2>
                 <p className="dashboard-hero__desc">
                   {current.weather_description || "Current conditions"}
+                  {selectedCity.isMyLocation && selectedCity.accuracy != null && (
+                    <span className="gps-accuracy">
+                      {" "}
+                      · GPS accuracy: ±{Math.round(selectedCity.accuracy)} m
+                    </span>
+                  )}
+                  {selectedCity.isMyLocation && selectedCity.reverseFailed && (
+                    <span className="gps-accuracy">
+                      {" "}
+                      · Place name unavailable, showing coordinates
+                    </span>
+                  )}
                 </p>
               </div>
               <div className="dashboard-hero__temp">
@@ -332,6 +398,38 @@ export default function DashboardView({ savedLocations, selectedCityKey, onSelec
                 </strong>
               </div>
             </div>
+
+            {todayForecast && (
+              <div className="today-forecast-bar" aria-label="Today's forecast">
+                <div className="today-forecast-bar__item">
+                  <span className="metric-card__label">Today&apos;s Forecast</span>
+                  <strong className="metric-card__value">
+                    {todayForecast.weather_description || "—"}
+                  </strong>
+                </div>
+                <div className="today-forecast-bar__item">
+                  <span className="metric-card__label">Today Min / Max</span>
+                  <strong className="metric-card__value">
+                    {formatNumber(todayForecast.temp_min_c, "°")} /{" "}
+                    {formatNumber(todayForecast.temp_max_c, "°C")}
+                  </strong>
+                </div>
+                <div className="today-forecast-bar__item">
+                  <span className="metric-card__label">Rain Chance</span>
+                  <strong className="metric-card__value">
+                    {formatNumber(todayForecast.rain_probability_max_pct, "%", 0)} (
+                    {formatNumber(todayForecast.precipitation_sum_mm, "mm")})
+                  </strong>
+                </div>
+                <div className="today-forecast-bar__item">
+                  <span className="metric-card__label">Max Wind / UV</span>
+                  <strong className="metric-card__value">
+                    {formatNumber(todayForecast.wind_speed_max_kmh, "km/h")} · UV{" "}
+                    {formatNumber(todayForecast.uv_index_max, "")}
+                  </strong>
+                </div>
+              </div>
+            )}
           </section>
 
           <DashboardCharts hourly={data?.hourly} daily={daily} currentTime={current.time} />

@@ -70,9 +70,25 @@ class WeatherOrchestrator:
         self,
         message: str,
         history: list[dict[str, str]] | None = None,
+        default_location: dict[str, Any] | None = None,
     ) -> OrchestratorResult:
         """Run a bounded tool-calling loop and return the provider's final reply."""
         messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+        if default_location is not None:
+            loc_name = default_location.get("name") or "User's current location"
+            tz_hint = default_location.get("timezone") or "auto"
+            messages.append(
+                {
+                    "role": "system",
+                    "content": (
+                        "USER DEFAULT LOCATION CONTEXT (use ONLY if the user does not name or "
+                        "specify a city/place in their message; any city the user names ALWAYS "
+                        f"overrides this): name={loc_name!r}, "
+                        f"lat={default_location['lat']}, lon={default_location['lon']}, "
+                        f"timezone={tz_hint!r}."
+                    ),
+                }
+            )
         for turn in history or []:
             role = turn.get("role")
             text = turn.get("content", "")

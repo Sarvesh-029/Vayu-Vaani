@@ -37,6 +37,22 @@ class OpenMeteoClient:
         self._external_client = http_client
 
     async def get_json(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
+        """Fetch a JSON object from url with params, using cache and bounded retries."""
+        payload = await self._get_json_raw(url, params)
+        if not isinstance(payload, dict):
+            raise OpenMeteoError("Unexpected non-object JSON payload.", retryable=False)
+        return payload
+
+    async def get_json_batch(self, url: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        """Fetch a batched JSON list (or single object) from url with params."""
+        payload = await self._get_json_raw(url, params)
+        if isinstance(payload, dict):
+            return [payload]
+        if isinstance(payload, list) and all(isinstance(item, dict) for item in payload):
+            return payload
+        raise OpenMeteoError("Unexpected non-list JSON payload.", retryable=False)
+
+    async def _get_json_raw(self, url: str, params: dict[str, Any]) -> Any:
         """Fetch JSON from url with params, using cache and bounded retries on transient errors."""
         cache_key = make_cache_key(url, params)
         cached = await self._cache.get(cache_key)
@@ -67,8 +83,8 @@ class OpenMeteoClient:
         assert last_error is not None
         raise last_error
 
-    async def _request_once(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
-        """Execute a single HTTP GET request and validate the JSON response."""
+    async def _request_once(self, url: str, params: dict[str, Any]) -> Any:
+        """Execute a single HTTP GET request and parse the JSON response."""
         try:
             if self._external_client is not None:
                 response = await self._external_client.get(
@@ -104,6 +120,6 @@ class OpenMeteoClient:
         except ValueError as exc:
             raise OpenMeteoError("Upstream returned invalid JSON.", retryable=False) from exc
 
-        if not isinstance(payload, dict):
-            raise OpenMeteoError("Unexpected non-object JSON payload.", retryable=False)
+        if not isinstance(payload, (dict, list)):
+            raise OpenMeteoError("Unexpected JSON payload type.", retryable=False)
         return payload
