@@ -238,7 +238,5 @@ def test_chat_persists_weather_data_context_and_cascade_deletes(tmp_path: Path) 
         del_resp = client.delete(f"/api/conversations/{convo_id}", headers=owner)
         assert del_resp.status_code == 204
         with app.state.session_factory() as db:
-            remaining = db.scalars(
-                select(Message).where(Message.conversation_id == convo_id)
-            ).all()
+            remaining = db.scalars(select(Message).where(Message.conversation_id == convo_id)).all()
             assert remaining == []

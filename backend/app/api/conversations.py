@@ -51,9 +51,7 @@ def get_owner_id(
     return owner
 
 
-def _get_owned_conversation(
-    db: Session, conversation_id: str, owner_id: str
-) -> Conversation:
+def _get_owned_conversation(db: Session, conversation_id: str, owner_id: str) -> Conversation:
     """Fetch a conversation belonging to owner_id or raise 404."""
     conversation = db.scalar(
         select(Conversation).where(
@@ -135,9 +133,7 @@ def get_conversation(
     """Return a single owned conversation with its chronological messages."""
     convo = _get_owned_conversation(db, conversation_id, owner_id)
     messages = db.scalars(
-        select(Message)
-        .where(Message.conversation_id == convo.id)
-        .order_by(Message.id.asc())
+        select(Message).where(Message.conversation_id == convo.id).order_by(Message.id.asc())
     ).all()
     return ConversationDetailResponse(
         id=convo.id,
