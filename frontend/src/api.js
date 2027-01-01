@@ -1,4 +1,25 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
+const OWNER_STORAGE_KEY = "vayu_vaani_owner_id";
+
+export function getOwnerId() {
+  let existing = localStorage.getItem(OWNER_STORAGE_KEY);
+  if (existing && existing.trim()) {
+    return existing;
+  }
+  const generated =
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `anon-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  localStorage.setItem(OWNER_STORAGE_KEY, generated);
+  return generated;
+}
+
+function ownerHeaders(extra = {}) {
+  return {
+    "X-Owner-Id": getOwnerId(),
+    ...extra,
+  };
+}
 
 async function parseJsonOrThrow(response) {
   if (response.status === 204) {
@@ -12,8 +33,51 @@ async function parseJsonOrThrow(response) {
   return data;
 }
 
-export async function sendChatMessage(sessionId, message, defaultLocation = null) {
-  const body = { session_id: sessionId, message };
+export async function fetchConversations() {
+  const response = await fetch(`${API_BASE}/conversations`, {
+    headers: ownerHeaders(),
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function createConversation(title = null) {
+  const response = await fetch(`${API_BASE}/conversations`, {
+    method: "POST",
+    headers: ownerHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(title ? { title } : {}),
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function fetchConversationDetail(conversationId) {
+  const response = await fetch(`${API_BASE}/conversations/${encodeURIComponent(conversationId)}`, {
+    headers: ownerHeaders(),
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function renameConversation(conversationId, title) {
+  const response = await fetch(`${API_BASE}/conversations/${encodeURIComponent(conversationId)}`, {
+    method: "PATCH",
+    headers: ownerHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ title }),
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function deleteConversation(conversationId) {
+  const response = await fetch(`${API_BASE}/conversations/${encodeURIComponent(conversationId)}`, {
+    method: "DELETE",
+    headers: ownerHeaders(),
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function sendChatMessage(conversationId, message, defaultLocation = null) {
+  const body = { message };
+  if (conversationId) {
+    body.conversation_id = conversationId;
+  }
   if (defaultLocation && typeof defaultLocation.lat === "number" && typeof defaultLocation.lon === "number") {
     body.default_location = {
       name: defaultLocation.name || null,
@@ -24,7 +88,7 @@ export async function sendChatMessage(sessionId, message, defaultLocation = null
   }
   const response = await fetch(`${API_BASE}/chat`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: ownerHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(body),
   });
   return parseJsonOrThrow(response);

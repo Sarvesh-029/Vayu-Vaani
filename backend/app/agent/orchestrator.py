@@ -43,6 +43,80 @@ class OrchestratorResult:
     tools_used: list[str] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
     timestamp: str = field(default_factory=format_ist_timestamp)
+    weather_data: dict[str, Any] | None = None
+
+
+def _build_weather_data(
+    *,
+    location_info: dict[str, Any] | None,
+    current_data: dict[str, Any] | None,
+    daily_data: list[dict[str, Any]] | None,
+    alerts_data: list[dict[str, Any]] | None,
+    advisory_disclaimer: str | None,
+    air_quality_data: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Assemble grounded weather card data strictly from real Open-Meteo tool outputs."""
+    if not any([current_data, daily_data, alerts_data, air_quality_data]):
+        return None
+
+    card: dict[str, Any] = {}
+    if location_info and location_info.get("name"):
+        card["location"] = {
+            "name": location_info["name"],
+            "state": location_info.get("state"),
+            "country": location_info.get("country"),
+        }
+
+    if current_data:
+        card["current"] = {
+            k: v
+            for k, v in {
+                "temperature_c": current_data.get("temperature_c"),
+                "feels_like_c": current_data.get("feels_like_c"),
+                "humidity_pct": current_data.get("humidity_pct"),
+                "wind_speed_kmh": current_data.get("wind_speed_kmh"),
+                "precipitation_mm": current_data.get("precipitation_mm"),
+                "weather_code": current_data.get("weather_code"),
+                "weather_description": current_data.get("weather_description"),
+            }.items()
+            if v is not None
+        }
+
+    if daily_data:
+        card["forecast"] = [
+            {
+                k: v
+                for k, v in {
+                    "date": day.get("date"),
+                    "temp_max_c": day.get("temp_max_c"),
+                    "temp_min_c": day.get("temp_min_c"),
+                    "rain_probability_max_pct": day.get("rain_probability_max_pct"),
+                    "wind_speed_max_kmh": day.get("wind_speed_max_kmh"),
+                    "weather_code": day.get("weather_code"),
+                    "weather_description": day.get("weather_description"),
+                }.items()
+                if v is not None
+            }
+            for day in daily_data[:5]
+        ]
+
+    if alerts_data:
+        card["alerts"] = alerts_data
+        if advisory_disclaimer:
+            card["advisory_disclaimer"] = advisory_disclaimer
+
+    if air_quality_data:
+        card["air_quality"] = {
+            k: v
+            for k, v in {
+                "us_aqi": air_quality_data.get("us_aqi"),
+                "aqi_category": air_quality_data.get("aqi_category"),
+                "pm2_5_ugm3": air_quality_data.get("pm2_5_ugm3"),
+            }.items()
+            if v is not None
+        }
+
+    return card or None
 
 
 class WeatherOrchestrator:
@@ -99,6 +173,16 @@ class WeatherOrchestrator:
         tools_used: list[str] = []
         sources: list[str] = []
         latest_timestamp = format_ist_timestamp()
+        location_info: dict[str, Any] | None = (
+            {"name": default_location.get("name")}
+            if default_location and default_location.get("name")
+            else None
+        )
+        current_data: dict[str, Any] | None = None
+        daily_data: list[dict[str, Any]] | None = None
+        alerts_data: list[dict[str, Any]] | None = None
+        advisory_disclaimer: str | None = None
+        air_quality_data: dict[str, Any] | None = None
 
         for iteration in range(1, MAX_TOOL_ITERATIONS + 1):
             try:
@@ -164,6 +248,14 @@ class WeatherOrchestrator:
                     tools_used=tools_used,
                     sources=sources,
                     timestamp=latest_timestamp,
+                    weather_data=_build_weather_data(
+                        location_info=location_info,
+                        current_data=current_data,
+                        daily_data=daily_data,
+                        alerts_data=alerts_data,
+                        advisory_disclaimer=advisory_disclaimer,
+                        air_quality_data=air_quality_data,
+                    ),
                 )
 
             # The assistant tool-call message must be included before tool responses.
@@ -199,6 +291,19 @@ class WeatherOrchestrator:
                 logger.info("Iteration %d: calling tool %s", iteration, tool_name)
                 result = await execute_tool(tool_name, tool_args, self._openmeteo_client)
                 tools_used.append(tool_name)
+                if not result.get("error"):
+                    if tool_name == "geocode_location" and result.get("location"):
+                        location_info = result["location"]
+                    elif tool_name == "get_forecast":
+                        if result.get("granularity") == "current" and result.get("current"):
+                            current_data = result["current"]
+                        elif result.get("granularity") == "daily" and result.get("daily"):
+                            daily_data = result["daily"]
+                    elif tool_name == "get_derived_alerts" and result.get("alerts"):
+                        alerts_data = result["alerts"]
+                        advisory_disclaimer = result.get("disclaimer")
+                    elif tool_name == "get_air_quality" and result.get("current"):
+                        air_quality_data = result["current"]
                 source_name = result.get("source")
                 if source_name and source_name not in sources:
                     sources.append(source_name)
